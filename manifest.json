@@ -7,7 +7,8 @@
       "id": "0"
     }
   ],
-  "main": "src/index.ts",
+  "main": "dist/index.js",
+  "hash": "907709af610116cb049835743b1a1a31ed45eb5231f90acead384e2225447dbe",
   "vendetta": {
     "icon": "ic_badge_staff"
   }

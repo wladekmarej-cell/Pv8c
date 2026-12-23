@@ -101,9 +101,11 @@ function tryGetRevengeApis(): {
   };
 }
 
+let unpatches: Array<() => void> = [];
+
 export const onLoad = () => {
   const state = buildState();
-  const unpatches: Array<() => void> = [];
+  unpatches = [];
   const { after, stores } = tryGetRevengeApis();
 
   const userStore = stores?.UserStore;
@@ -138,12 +140,15 @@ export const onLoad = () => {
       }),
     );
   }
-
-  return () => {
-    for (const stop of unpatches) {
-      try {
-        stop();
-      } catch {}
-    }
-  };
 };
+
+export const onUnload = () => {
+  for (const stop of unpatches) {
+    try {
+      stop();
+    } catch {}
+  }
+  unpatches = [];
+};
+
+export default { onLoad, onUnload };
