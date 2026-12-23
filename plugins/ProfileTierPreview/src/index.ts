@@ -1,6 +1,12 @@
+import { FluxDispatcher } from "@vendetta/metro/common";
+import { findByProps, findStore } from "@vendetta/metro";
+import { after } from "@vendetta/patcher";
+
 const MS_PER_DAY = 86_400_000;
 const DAYS_PER_MONTH = 30.4375;
 
+// Change tier here before rebuilding:
+// "gold" | "platinum" | "diamond" | "emerald" | "ruby" | "opal"
 const ACTIVE_NITRO_TIER: keyof typeof BADGE_THEME_HEX = "diamond";
 const INCLUDE_BOOST_MAX = false;
 
@@ -42,7 +48,7 @@ function buildState(now = new Date()) {
   const minMo = tier.minMonths;
   const maxMo = next ? next.minMonths - 1 : minMo + 12;
   const sharedMonths = Number(
-    (minMo + 1 + Math.random() * Math.max(0.5, maxMo - minMo - 1.2)).toFixed(2),
+    (minMo + 1 + Math.random() * Math.max(0.5, maxMo - minMo - 1.2)).toFixed(2)
   );
 
   const whole = Math.floor(sharedMonths);
@@ -58,8 +64,8 @@ function buildState(now = new Date()) {
 
   const hex = BADGE_THEME_HEX[ACTIVE_NITRO_TIER] ?? "#5FD1F9";
   const colorInt = parseInt(hex.replace("#", ""), 16);
-  const currentMonths = Math.round(sharedMonths);
-  const remainingMonths = next ? Math.max(1, next.minMonths - currentMonths) : 0;
+  const secondaryHex = shadeHex(hex, 0.55);
+  const secondaryInt = parseInt(secondaryHex.replace("#", ""), 16);
 
   return {
     tier: tier.key,
@@ -68,87 +74,96 @@ function buildState(now = new Date()) {
     createdDate: new Date(createdMs),
     hex,
     colorInt,
-    progressText: next
-      ? `${remainingMonths} more month${remainingMonths === 1 ? "" : "s"}`
-      : "Max tier reached",
+    secondaryInt,
   };
 }
 
-// Podmień importy na właściwe dla Twojego builda Revenge (np. @revenge-mod/patcher / metro)
-type PatchFn = (
+function shadeHex(hex: string, factor: number): string {
+  const n = parseInt(hex.replace("#", ""), 16);
+  const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
+  const r = clamp(((n >> 16) & 0xff) * factor);
+  const g = clamp(((n >> 8) & 0xff) * factor);
+  const b = clamp((n & 0xff) * factor);
+  return `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1).toUpperCase()}`;
+}
+
+function patchObjectInPlace(
   target: Record<string, unknown>,
-  method: string,
-  cb: (args: unknown[], res: unknown) => unknown,
-) => () => void;
-
-function tryGetRevengeApis(): {
-  after?: PatchFn;
-  stores?: Record<string, Record<string, unknown>>;
-} {
-  const g = globalThis as Record<string, unknown>;
-  const revenge = (g.revenge ?? g.Revenge ?? g.vendetta) as
-    | {
-        patcher?: { after?: PatchFn };
-        metro?: { findStore?: (n: string) => Record<string, unknown> };
-      }
-    | undefined;
-  return {
-    after: revenge?.patcher?.after,
-    stores: {
-      UserStore: revenge?.metro?.findStore?.("UserStore") ?? {},
-      UserProfileStore: revenge?.metro?.findStore?.("UserProfileStore") ?? {},
-    },
-  };
+  patch: Record<string, unknown>
+) {
+  for (const [key, value] of Object.entries(patch)) {
+    try {
+      Object.defineProperty(target, key, {
+        value,
+        configurable: true,
+        writable: true,
+      });
+    } catch {
+      target[key] = value;
+    }
+  }
 }
-
-let unpatches: Array<() => void> = [];
 
 export const onLoad = () => {
   const state = buildState();
-  unpatches = [];
-  const { after, stores } = tryGetRevengeApis();
+  const unpatches: Array<() => void> = [];
 
-  const userStore = stores?.UserStore;
-  if (after && userStore && typeof userStore.getCurrentUser === "function") {
+  const UserStore =
+    findStore?.("UserStore") ?? findByProps?.("getCurrentUser", "getUser");
+  const UserProfileStore =
+    findStore?.("UserProfileStore") ?? findByProps?.("getUserProfile");
+
+  const currentUserId = UserStore?.getCurrentUser?.()?.id;
+
+  if (UserStore?.getCurrentUser) {
     unpatches.push(
-      after(userStore, "getCurrentUser", (_args, res) => {
-        if (!res || typeof res !== "object") return res;
-        return {
-          ...(res as Record<string, unknown>),
+      after("getCurrentUser", UserStore, (_args, user) => {
+        if (!user || (currentUserId && user.id !== currentUserId)) return user;
+        patchObjectInPlace(user as Record<string, unknown>, {
           premiumType: 2,
           accentColor: state.colorInt,
           bannerColor: state.hex,
           createdAt: state.createdDate,
-        };
-      }),
+        });
+        return user;
+      })
     );
   }
 
-  const profileStore = stores?.UserProfileStore;
-  if (after && profileStore && typeof profileStore.getUserProfile === "function") {
+  if (UserProfileStore?.getUserProfile) {
     unpatches.push(
-      after(profileStore, "getUserProfile", (_args, res) => {
-        if (!res || typeof res !== "object") return res;
-        return {
-          ...(res as Record<string, unknown>),
+      after("getUserProfile", UserProfileStore, (_args, profile) => {
+        const targetId = _args?.[0];
+        if (!profile || (currentUserId && targetId && targetId !== currentUserId)) {
+          return profile;
+        }
+        patchObjectInPlace(profile as Record<string, unknown>, {
           premiumType: 2,
           premiumSince: state.sharedSince,
           premiumGuildSince: INCLUDE_BOOST_MAX ? state.sharedSince : null,
           accentColor: state.colorInt,
-          themeColors: [state.colorInt, state.colorInt],
-        };
-      }),
+          themeColors: [state.colorInt, state.secondaryInt],
+        });
+        return profile;
+      })
     );
   }
-};
 
-export const onUnload = () => {
-  for (const stop of unpatches) {
-    try {
-      stop();
-    } catch {}
+  try {
+    UserStore?.emitChange?.();
+    UserProfileStore?.emitChange?.();
+    FluxDispatcher?.dispatch?.({ type: "CONNECTION_OPEN_SUPPLEMENTAL" });
+  } catch {
+    // Ignore if the mobile Flux store rejects synthetic dispatches
   }
-  unpatches = [];
-};
 
-export default { onLoad, onUnload };
+  return () => {
+    for (const stop of unpatches) {
+      try {
+        stop();
+      } catch {
+        // Ignore cleanup errors on reload
+      }
+    }
+  };
+};
