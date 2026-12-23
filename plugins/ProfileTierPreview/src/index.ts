@@ -1,8 +1,10 @@
-import { storage } from "@vendetta/plugin";
+import { storage as pluginStorage } from "@vendetta/plugin";
 import { FluxDispatcher } from "@vendetta/metro/common";
 import { findByProps, findStore } from "@vendetta/metro";
 import { after } from "@vendetta/patcher";
 import Settings from "./settings";
+
+export const storage = pluginStorage;
 
 const MS_PER_DAY = 86_400_000;
 const DAYS_PER_MONTH = 30.4375;
