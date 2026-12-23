@@ -1,13 +1,13 @@
 {
   "name": "ProfileTierPreview",
-  "description": "Local profile tier, tenure, and theme color preview patch.",
+  "description": "Configurable profile tier, tenure, and theme color preview patch.",
   "authors": [
     {
       "name": "local-dev",
       "id": "0"
     }
   ],
-  "main": "index.js",
+  "main": "dist/index.js",
   "vendetta": {
     "icon": "ic_badge_staff"
   }
