@@ -1,0 +1,14 @@
+{
+  "name": "ProfileTierPreview",
+  "description": "Local profile tier, tenure, and theme color preview patch.",
+  "authors": [
+    {
+      "name": "local-dev",
+      "id": "0"
+    }
+  ],
+  "main": "src/index.ts",
+  "vendetta": {
+    "icon": "ic_badge_staff"
+  }
+}
