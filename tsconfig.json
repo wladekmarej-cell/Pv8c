@@ -10,6 +10,7 @@
   },
   "include": [
     "plugins/ProfileTierPreview/src/**/*.ts",
-    "plugins/ProfileTierPreview/src/**/*.tsx"
+    "plugins/ProfileTierPreview/src/**/*.tsx",
+    "plugins/ProfileTierPreview/src/**/*.d.ts"
   ]
 }
