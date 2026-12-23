@@ -72,9 +72,16 @@ function patchObjectInPlace(target: Record<string, unknown>, patch: Record<strin
   }
 }
 
+function getStores() {
+  const UserStore =
+    findStore?.("UserStore") ?? findByProps?.("getCurrentUser", "getUser") ?? null;
+  const UserProfileStore =
+    findStore?.("UserProfileStore") ?? findByProps?.("getUserProfile") ?? null;
+  return { UserStore, UserProfileStore };
+}
+
 function emitStoreUpdates() {
-  const UserStore = findStore?.("UserStore") ?? findByProps?.("getCurrentUser", "getUser");
-  const UserProfileStore = findStore?.("UserProfileStore") ?? findByProps?.("getUserProfile");
+  const { UserStore, UserProfileStore } = getStores();
   UserStore?.emitChange?.();
   UserProfileStore?.emitChange?.();
 }
@@ -124,9 +131,14 @@ function buildState(now = new Date()) {
 
 export const onLoad = () => {
   const unpatches: Array<() => void> = [];
-  const UserStore = findStore?.("UserStore") ?? findByProps?.("getCurrentUser", "getUser");
-  const UserProfileStore = findStore?.("UserProfileStore") ?? findByProps?.("getUserProfile");
+  const { UserStore, UserProfileStore } = getStores();
   const currentUserId = UserStore?.getCurrentUser?.()?.id;
+
+  console.log("[ProfileTierPreview] stores:", {
+    hasUserStore: Boolean(UserStore?.getCurrentUser),
+    hasUserProfileStore: Boolean(UserProfileStore?.getUserProfile),
+    currentUserId,
+  });
 
   if (UserStore?.getCurrentUser) {
     unpatches.push(
