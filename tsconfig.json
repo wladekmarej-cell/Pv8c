@@ -4,8 +4,12 @@
     "strict": true,
     "target": "ES2022",
     "module": "ESNext",
-    "moduleResolution": "Bundler",
+    "moduleResolution": "bundler",
+    "jsx": "react-native",
     "skipLibCheck": true
   },
-  "include": ["plugins/ProfileTierPreview/src/**/*.ts"]
+  "include": [
+    "plugins/ProfileTierPreview/src/**/*.ts",
+    "plugins/ProfileTierPreview/src/**/*.tsx"
+  ]
 }
