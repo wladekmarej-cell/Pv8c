@@ -32,3 +32,32 @@ declare module "@vendetta/ui/components" {
     FormText: any;
   };
 }
+
+declare module "react" {
+  export interface ReactNode {}
+  export function useState<T>(
+    initial: T | (() => T)
+  ): [T, (v: T | ((prev: T) => T)) => void];
+  export function useEffect(
+    effect: () => void | (() => void),
+    deps?: ReadonlyArray<unknown>
+  ): void;
+  export function useMemo<T>(factory: () => T, deps?: ReadonlyArray<unknown>): T;
+  const React: any;
+  export default React;
+}
+
+declare module "react-native" {
+  export const ScrollView: any;
+  export const View: any;
+  export const Text: any;
+  export const TouchableOpacity: any;
+  export interface ViewStyle {}
+  export interface TextStyle {}
+}
+
+declare namespace JSX {
+  interface IntrinsicElements {
+    [elemName: string]: any;
+  }
+}
