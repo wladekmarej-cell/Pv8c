@@ -1,16 +1,13 @@
+import { storage } from "@vendetta/plugin";
 import { FluxDispatcher } from "@vendetta/metro/common";
 import { findByProps, findStore } from "@vendetta/metro";
 import { after } from "@vendetta/patcher";
+import Settings from "./settings";
 
 const MS_PER_DAY = 86_400_000;
 const DAYS_PER_MONTH = 30.4375;
 
-// Change tier here before rebuilding:
-// "gold" | "platinum" | "diamond" | "emerald" | "ruby" | "opal"
-const ACTIVE_NITRO_TIER: keyof typeof BADGE_THEME_HEX = "diamond";
-const INCLUDE_BOOST_MAX = false;
-
-const BADGE_THEME_HEX = {
+export const BADGE_THEME_HEX = {
   gold: "#F5B82E",
   platinum: "#C7D2DE",
   diamond: "#5FD1F9",
@@ -18,6 +15,9 @@ const BADGE_THEME_HEX = {
   ruby: "#E0115F",
   opal: "#B388FF",
 } as const;
+
+export type NitroTierKey = keyof typeof BADGE_THEME_HEX;
+export const TIER_KEYS = Object.keys(BADGE_THEME_HEX) as NitroTierKey[];
 
 const NITRO_TIERS = [
   { key: "starter", minMonths: 0 },
@@ -31,6 +31,12 @@ const NITRO_TIERS = [
   { key: "opal", minMonths: 72 },
 ] as const;
 
+storage.tier ??= "diamond";
+storage.customHex ??= "";
+storage.includeBoostMax ??= false;
+storage.autoDates ??= true;
+storage.seed ??= Math.random();
+
 function addMonths(base: Date, months: number): Date {
   const d = new Date(base.getTime());
   const day = d.getDate();
@@ -40,42 +46,9 @@ function addMonths(base: Date, months: number): Date {
   return d;
 }
 
-function buildState(now = new Date()) {
-  const idx = Math.max(0, NITRO_TIERS.findIndex((t) => t.key === ACTIVE_NITRO_TIER));
-  const tier = NITRO_TIERS[idx];
-  const next = idx < NITRO_TIERS.length - 1 ? NITRO_TIERS[idx + 1] : null;
-
-  const minMo = tier.minMonths;
-  const maxMo = next ? next.minMonths - 1 : minMo + 12;
-  const sharedMonths = Number(
-    (minMo + 1 + Math.random() * Math.max(0.5, maxMo - minMo - 1.2)).toFixed(2)
-  );
-
-  const whole = Math.floor(sharedMonths);
-  const extraDays = Math.round((sharedMonths - whole) * DAYS_PER_MONTH);
-  const sharedSince = new Date(addMonths(now, -whole).getTime() - extraDays * MS_PER_DAY);
-
-  const earliestMs = Date.UTC(2017, 0, 1);
-  const latestAllowedMs = addMonths(sharedSince, -3).getTime();
-  const createdMs =
-    latestAllowedMs <= earliestMs
-      ? earliestMs
-      : Math.floor(earliestMs + Math.random() * (latestAllowedMs - earliestMs));
-
-  const hex = BADGE_THEME_HEX[ACTIVE_NITRO_TIER] ?? "#5FD1F9";
-  const colorInt = parseInt(hex.replace("#", ""), 16);
-  const secondaryHex = shadeHex(hex, 0.55);
-  const secondaryInt = parseInt(secondaryHex.replace("#", ""), 16);
-
-  return {
-    tier: tier.key,
-    sharedMonths,
-    sharedSince,
-    createdDate: new Date(createdMs),
-    hex,
-    colorInt,
-    secondaryInt,
-  };
+function normalizeHex(input: unknown, fallback: string): string {
+  const clean = typeof input === "string" ? input.trim() : "";
+  return /^#[0-9a-fA-F]{6}$/.test(clean) ? clean.toUpperCase() : fallback;
 }
 
 function shadeHex(hex: string, factor: number): string {
@@ -87,38 +60,77 @@ function shadeHex(hex: string, factor: number): string {
   return `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1).toUpperCase()}`;
 }
 
-function patchObjectInPlace(
-  target: Record<string, unknown>,
-  patch: Record<string, unknown>
-) {
+function patchObjectInPlace(target: Record<string, unknown>, patch: Record<string, unknown>) {
   for (const [key, value] of Object.entries(patch)) {
     try {
-      Object.defineProperty(target, key, {
-        value,
-        configurable: true,
-        writable: true,
-      });
+      Object.defineProperty(target, key, { value, configurable: true, writable: true });
     } catch {
       target[key] = value;
     }
   }
 }
 
+function emitStoreUpdates() {
+  const UserStore = findStore?.("UserStore") ?? findByProps?.("getCurrentUser", "getUser");
+  const UserProfileStore = findStore?.("UserProfileStore") ?? findByProps?.("getUserProfile");
+  UserStore?.emitChange?.();
+  UserProfileStore?.emitChange?.();
+}
+
+export function rerollSeed() {
+  storage.seed = Math.random();
+  emitStoreUpdates();
+}
+
+function buildState(now = new Date()) {
+  const tierKey = TIER_KEYS.includes(storage.tier as NitroTierKey)
+    ? (storage.tier as NitroTierKey)
+    : "diamond";
+  const idx = Math.max(0, NITRO_TIERS.findIndex((t) => t.key === tierKey));
+  const tier = NITRO_TIERS[idx];
+  const next = idx < NITRO_TIERS.length - 1 ? NITRO_TIERS[idx + 1] : null;
+
+  const rng = storage.autoDates ? Number(storage.seed) || Math.random() : 0.5;
+  const minMo = tier.minMonths;
+  const maxMo = next ? next.minMonths - 1 : minMo + 12;
+  const sharedMonths = Number(
+    (minMo + 1 + rng * Math.max(0.5, maxMo - minMo - 1.2)).toFixed(2)
+  );
+
+  const whole = Math.floor(sharedMonths);
+  const extraDays = Math.round((sharedMonths - whole) * DAYS_PER_MONTH);
+  const sharedSince = new Date(addMonths(now, -whole).getTime() - extraDays * MS_PER_DAY);
+
+  const earliestMs = Date.UTC(2017, 0, 1);
+  const latestAllowedMs = addMonths(sharedSince, -3).getTime();
+  const createdMs =
+    latestAllowedMs <= earliestMs
+      ? earliestMs
+      : Math.floor(earliestMs + rng * (latestAllowedMs - earliestMs));
+
+  const hex = normalizeHex(storage.customHex, BADGE_THEME_HEX[tierKey]);
+  const secondaryHex = shadeHex(hex, 0.55);
+
+  return {
+    sharedSince,
+    createdDate: new Date(createdMs),
+    hex,
+    colorInt: parseInt(hex.replace("#", ""), 16),
+    secondaryInt: parseInt(secondaryHex.replace("#", ""), 16),
+  };
+}
+
 export const onLoad = () => {
-  const state = buildState();
   const unpatches: Array<() => void> = [];
-
-  const UserStore =
-    findStore?.("UserStore") ?? findByProps?.("getCurrentUser", "getUser");
-  const UserProfileStore =
-    findStore?.("UserProfileStore") ?? findByProps?.("getUserProfile");
-
+  const UserStore = findStore?.("UserStore") ?? findByProps?.("getCurrentUser", "getUser");
+  const UserProfileStore = findStore?.("UserProfileStore") ?? findByProps?.("getUserProfile");
   const currentUserId = UserStore?.getCurrentUser?.()?.id;
 
   if (UserStore?.getCurrentUser) {
     unpatches.push(
-      after("getCurrentUser", UserStore, (_args, user) => {
+      after("getCurrentUser", UserStore, (_args: unknown[], user: any) => {
         if (!user || (currentUserId && user.id !== currentUserId)) return user;
+        const state = buildState();
         patchObjectInPlace(user as Record<string, unknown>, {
           premiumType: 2,
           accentColor: state.colorInt,
@@ -132,15 +144,14 @@ export const onLoad = () => {
 
   if (UserProfileStore?.getUserProfile) {
     unpatches.push(
-      after("getUserProfile", UserProfileStore, (_args, profile) => {
+      after("getUserProfile", UserProfileStore, (_args: unknown[], profile: any) => {
         const targetId = _args?.[0];
-        if (!profile || (currentUserId && targetId && targetId !== currentUserId)) {
-          return profile;
-        }
+        if (!profile || (currentUserId && targetId && targetId !== currentUserId)) return profile;
+        const state = buildState();
         patchObjectInPlace(profile as Record<string, unknown>, {
           premiumType: 2,
           premiumSince: state.sharedSince,
-          premiumGuildSince: INCLUDE_BOOST_MAX ? state.sharedSince : null,
+          premiumGuildSince: storage.includeBoostMax ? state.sharedSince : null,
           accentColor: state.colorInt,
           themeColors: [state.colorInt, state.secondaryInt],
         });
@@ -150,20 +161,17 @@ export const onLoad = () => {
   }
 
   try {
-    UserStore?.emitChange?.();
-    UserProfileStore?.emitChange?.();
+    emitStoreUpdates();
     FluxDispatcher?.dispatch?.({ type: "CONNECTION_OPEN_SUPPLEMENTAL" });
-  } catch {
-    // Ignore if the mobile Flux store rejects synthetic dispatches
-  }
+  } catch {}
 
   return () => {
     for (const stop of unpatches) {
       try {
         stop();
-      } catch {
-        // Ignore cleanup errors on reload
-      }
+      } catch {}
     }
   };
 };
+
+export const settings = Settings;
