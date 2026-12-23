@@ -1,37 +1,21 @@
-import { createHash } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { build } from "esbuild";
+import * as esbuild from "esbuild";
 
-const root = path.dirname(fileURLToPath(import.meta.url));
-const pluginDir = path.join(root, "plugins/ProfileTierPreview");
-const outputDir = path.join(root, "dist/ProfileTierPreview");
+const externals = [
+  "react",
+  "react-native",
+  "@vendetta",
+  "@vendetta/*",
+];
 
-const result = await build({
-  absWorkingDir: root,
+await esbuild.build({
   entryPoints: ["plugins/ProfileTierPreview/src/index.ts"],
+  outfile: "dist/ProfileTierPreview/index.js", // match your Pages/manifest output path
   bundle: true,
-  format: "iife",
-  globalName: "__profileTierPreview",
-  target: "es2020",
-  write: false,
-  banner: { js: "vendetta => {" },
-  footer: { js: "return __profileTierPreview;\n}" },
+  format: "iife", // or "cjs" if your Revenge build expects CommonJS
+  globalName: "ProfileTierPreview",
+  external: externals,
+  loader: {
+    ".ts": "ts",
+    ".tsx": "tsx",
+  },
 });
-
-const bundle = result.outputFiles[0].text;
-new Function(bundle);
-
-const manifest = JSON.parse(
-  await readFile(path.join(pluginDir, "manifest.json"), "utf8"),
-);
-manifest.main = "index.js";
-manifest.hash = createHash("sha256").update(bundle).digest("hex");
-
-await mkdir(outputDir, { recursive: true });
-await writeFile(path.join(outputDir, manifest.main), bundle);
-await writeFile(
-  path.join(outputDir, "manifest.json"),
-  `${JSON.stringify(manifest, null, 2)}\n`,
-);
