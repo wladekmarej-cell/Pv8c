@@ -3,9 +3,9 @@
 Install this plugin in Revenge by pasting this URL into **Install a plugin**:
 
 ```text
-https://raw.githubusercontent.com/wladekmarej-cell/Pv8c/main/
+https://wladekmarej-cell.github.io/Pv8c/ProfileTierPreview/
 ```
 
-Revenge fetches `manifest.json` and the manifest's `main` file relative to that URL. Use the raw-content URL above, not the GitHub repository page URL (`https://github.com/wladekmarej-cell/Pv8c/`).
+The manifest is published at [`https://wladekmarej-cell.github.io/Pv8c/ProfileTierPreview/manifest.json`](https://wladekmarej-cell.github.io/Pv8c/ProfileTierPreview/manifest.json). The deploy workflow builds the plugin bundle and publishes it with the manifest.
 
-The build workflow compiles `src/index.ts` to `dist/index.js`, updates the manifest's `hash`, and publishes both files to `main`.
+In the repository's **Settings → Pages → Build and deployment**, set **Source** to **GitHub Actions**.

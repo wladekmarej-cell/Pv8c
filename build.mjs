@@ -4,12 +4,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
-const root = fileURLToPath(new URL("../", import.meta.url));
-const outputPath = path.join(root, "dist/index.js");
+const root = path.dirname(fileURLToPath(import.meta.url));
+const pluginDir = path.join(root, "plugins/ProfileTierPreview");
+const outputDir = path.join(root, "dist/ProfileTierPreview");
 
 const result = await build({
   absWorkingDir: root,
-  entryPoints: ["src/index.ts"],
+  entryPoints: ["plugins/ProfileTierPreview/src/index.ts"],
   bundle: true,
   format: "iife",
   globalName: "__profileTierPreview",
@@ -22,11 +23,15 @@ const result = await build({
 const bundle = result.outputFiles[0].text;
 new Function(bundle);
 
-const manifestPath = path.join(root, "manifest.json");
-const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
-manifest.main = "dist/index.js";
+const manifest = JSON.parse(
+  await readFile(path.join(pluginDir, "manifest.json"), "utf8"),
+);
+manifest.main = "index.js";
 manifest.hash = createHash("sha256").update(bundle).digest("hex");
 
-await mkdir(path.dirname(outputPath), { recursive: true });
-await writeFile(outputPath, bundle);
-await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+await mkdir(outputDir, { recursive: true });
+await writeFile(path.join(outputDir, manifest.main), bundle);
+await writeFile(
+  path.join(outputDir, "manifest.json"),
+  `${JSON.stringify(manifest, null, 2)}\n`,
+);
