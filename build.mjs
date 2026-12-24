@@ -4,6 +4,26 @@ import { cp, mkdir, readFile } from "node:fs/promises";
 const vendettaGlobalsPlugin = {
   name: "vendetta-globals",
   setup(build) {
+    // @vendetta/plugin does not exist on this Revenge build, so shim it using vendetta.plugins + vendetta.storage
+    build.onResolve({ filter: /^@vendetta\/plugin$/ }, () => ({
+      path: "plugin-shim",
+      namespace: "vendetta-plugin-shim",
+    }));
+
+    build.onLoad({ filter: /.*/, namespace: "vendetta-plugin-shim" }, () => ({
+      contents: `
+        const v = globalThis.vendetta;
+        const registry = v?.plugins?.plugins ?? {};
+        const key = Object.keys(registry).find((k) => k.includes("ProfileTierPreview")) ?? "ProfileTierPreview";
+        const entry = registry[key] ?? {};
+        const rawStorage = entry.storage ?? v?.storage?.createStorage?.(key) ?? {};
+        const proxied = v?.storage?.createProxy ? v.storage.createProxy(rawStorage) : null;
+        const storage = Array.isArray(proxied) ? proxied[0] : (proxied ?? rawStorage);
+        module.exports = { storage, plugin: entry, id: key };
+      `,
+      loader: "js",
+    }));
+
     build.onResolve({ filter: /^@vendetta(\/.*)?$/ }, (args) => ({
       path: args.path,
       namespace: "vendetta-global",
@@ -57,7 +77,7 @@ await esbuild.build({
 });
 
 const built = await readFile(`${outDir}/index.js`, "utf8");
-if (built.includes("require(\"@vendetta")) {
+if (/require\(["']@vendetta/.test(built)) {
   throw new Error("Bundle still contains dynamic require(@vendetta/*)");
 }
 
