@@ -17,6 +17,7 @@ declare module "@vendetta/patcher" {
 declare module "@vendetta/metro" {
   export function findByProps(...props: string[]): any;
   export function findByName(name: string, defaultExport?: boolean): any;
+  export function findByStoreName(name: string): any;
   export function findStore(name: string): any;
 }
 
