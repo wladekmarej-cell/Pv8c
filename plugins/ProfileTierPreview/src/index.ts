@@ -110,12 +110,6 @@ function isRasterUri(url: unknown): url is string {
   return /\.(png|jpe?g|webp)(\?|$)/i.test(url) || /\/badge-icons\//i.test(url);
 }
 
-function hexToInt(hex: unknown, fallback: number): number {
-  const clean = String(hex ?? "").replace(/^#/, "");
-  const parsed = Number.parseInt(clean, 16);
-  return Number.isFinite(parsed) ? parsed : fallback;
-}
-
 function cloneBadgeList(badges: any): any {
   if (!Array.isArray(badges)) return badges;
   return badges.map((b) => (b && typeof b === "object" ? { ...b } : b));
@@ -151,14 +145,6 @@ function restoreProfile(profile: Record<string, any>) {
       badges: cloneBadgeList(saved.badges),
     });
   } catch {}
-}
-
-function buildState() {
-  initDefaults();
-  return {
-    colorInt: hexToInt(storage.primaryHex, 0x5865f2),
-    secondaryInt: hexToInt(storage.secondaryHex, 0xeb459e),
-  };
 }
 
 function getTierIcon(badgeId: number, tierKey: string): { svg?: string; png?: string } {
@@ -279,7 +265,6 @@ function patchProfile(profile: any, targetId?: string) {
     return profile;
   }
 
-  const state = buildState();
   const isNone = storage.nitroBadgeTier === "none";
   const hasBoost = storage.boostBadgeTier !== "none";
 
@@ -287,12 +272,6 @@ function patchProfile(profile: any, targetId?: string) {
     premiumType: isNone ? 0 : 2,
     premiumSince: isNone ? null : saved.premiumSince,
     premiumGuildSince: hasBoost ? saved.premiumGuildSince : null,
-    accentColor: !isNone ? state.colorInt : saved.accentColor,
-    themeColors: !isNone
-      ? [state.colorInt, state.secondaryInt]
-      : Array.isArray(saved.themeColors)
-        ? [...saved.themeColors]
-        : saved.themeColors,
     badges: patchBadges(saved.badges),
   };
 
