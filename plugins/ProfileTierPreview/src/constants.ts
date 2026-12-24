@@ -1,236 +1,79 @@
-import React from "react";
+import { findByStoreName } from "@vendetta/metro";
 import { storage } from "@vendetta/plugin";
-import { useProxy } from "@vendetta/storage";
-import {
-  BOOST_BADGE_TIERS,
-  CUSTOM_BADGES,
-  NITRO_BADGE_TIERS,
-  emitStoreUpdates,
-  initDefaults,
-  rerollSeed,
-} from "./constants";
 
-const { Forms, General } = (globalThis as any).vendetta.ui.components;
-const { ScrollView } = General;
-const { FormRow, FormSection, FormSwitchRow, FormRadioRow, FormArrow, TextInput, RNTextInput } = Forms;
+export const TIER_KEYS = ["none", "basic", "nitro"] as const;
+export type NitroTierKey = (typeof TIER_KEYS)[number];
 
-type MenuKey = "nitro" | "boost" | "custom" | null;
+export const NITRO_BADGE_TIERS = [
+  { key: "none", label: "None" },
+  { key: "starter", label: "Starter" },
+  { key: "bronze", label: "Bronze (1 mo)" },
+  { key: "silver", label: "Silver (3 mo)" },
+  { key: "gold", label: "Gold (6 mo)" },
+  { key: "platinum", label: "Platinum (12 mo)" },
+  { key: "diamond", label: "Diamond (24 mo)" },
+  { key: "emerald", label: "Emerald (36 mo)" },
+  { key: "ruby", label: "Ruby (60 mo)" },
+  { key: "opal", label: "Opal (72 mo)" },
+] as const;
 
-function renderArrow() {
-  const ArrowComp = FormArrow ?? FormRow?.Arrow;
-  return typeof ArrowComp === "function" ? <ArrowComp /> : undefined;
+export const BOOST_BADGE_TIERS = [
+  { key: "none", label: "None" },
+  { key: "level_1", label: "Level 1 (1 mo)" },
+  { key: "level_2", label: "Level 2 (2 mo)" },
+  { key: "level_3", label: "Level 3 (3 mo)" },
+  { key: "level_4", label: "Level 4 (6 mo)" },
+  { key: "level_5", label: "Level 5 (9 mo)" },
+  { key: "level_6", label: "Level 6 (12 mo)" },
+  { key: "level_7", label: "Level 7 (15 mo)" },
+  { key: "level_8", label: "Level 8 (18 mo)" },
+  { key: "level_9", label: "Level 9 (24 mo)" },
+] as const;
+
+export const CUSTOM_BADGES = [
+  { key: "none", label: "None" },
+  { key: "early_supporter", label: "Early Supporter", description: "Early Supporter", icon: "7060786766c9c840eb3019e725d2b358" },
+  { key: "bug_hunter_level_1", label: "Bug Hunter (Level 1)", description: "Discord Bug Hunter", icon: "2717692c7dca7289b35297368a940dd0" },
+  { key: "bug_hunter_level_2", label: "Bug Hunter (Level 2)", description: "Discord Bug Hunter", icon: "848f79194d4be5ff5f81505cbd0ce1e6" },
+  { key: "hypesquad", label: "HypeSquad Events", description: "HypeSquad Events", icon: "bf01d1073931f921909045f3a39fd264" },
+  { key: "verified_developer", label: "Early Verified Bot Developer", description: "Early Verified Bot Developer", icon: "6df5892e0f35b051f8b61eace34f4967" },
+  { key: "staff", label: "Discord Staff", description: "Discord Staff", icon: "5e74e9b61934fc1f67c65515d1f7e60d" },
+  { key: "partner", label: "Partnered Server Owner", description: "Partnered Server Owner", icon: "3f9748e53446a137a052f3454e2de41e" },
+] as const;
+
+export const BADGE_THEME_HEX = {
+  primary: "#5865F2",
+  secondary: "#EB459E",
+} as const;
+
+export function initDefaults() {
+  if (storage.enabled === undefined) storage.enabled = true;
+  if (storage.includeBoostMax === undefined) storage.includeBoostMax = true;
+  if (storage.nitroTier === undefined) storage.nitroTier = "nitro" satisfies NitroTierKey;
+  if (storage.nitroBadgeTier === undefined) storage.nitroBadgeTier = "opal";
+  if (storage.boostBadgeTier === undefined) storage.boostBadgeTier = "level_9";
+  if (storage.customBadge === undefined) storage.customBadge = "none";
+  if (storage.customUsername === undefined) storage.customUsername = "";
+  if (storage.primaryHex === undefined) storage.primaryHex = BADGE_THEME_HEX.primary;
+  if (storage.secondaryHex === undefined) storage.secondaryHex = BADGE_THEME_HEX.secondary;
+  if (storage.sharedSince === undefined) storage.sharedSince = "2020-01-01T00:00:00.000Z";
+  if (storage.accountCreatedAt === undefined) storage.accountCreatedAt = "2016-05-13T00:00:00.000Z";
 }
 
-function SafeTextInput(props: {
-  label: string;
-  placeholder: string;
-  value: string;
-  onChangeText: (v: string) => void;
-  onBlur?: () => void;
-  onSubmitEditing?: () => void;
-}) {
-  const InputComp = TextInput ?? RNTextInput;
-  if (typeof InputComp === "function") {
-    return (
-      <FormSection title={props.label}>
-        <InputComp
-          placeholder={props.placeholder}
-          value={props.value}
-          onChangeText={props.onChangeText}
-          onBlur={props.onBlur}
-          onSubmitEditing={props.onSubmitEditing}
-        />
-      </FormSection>
-    );
-  }
-  return <FormRow label={props.label} subLabel={props.value || props.placeholder} />;
+export function emitStoreUpdates() {
+  try {
+    findByStoreName("UserProfileStore")?.doEmitChanges?.();
+  } catch {}
+  try {
+    findByStoreName("BadgeDirectoryStore")?.doEmitChanges?.();
+  } catch {}
 }
 
-export default function Settings() {
-  useProxy(storage);
+export function rerollSeed() {
   initDefaults();
-
-  const [openMenuState, setOpenMenu] = React.useState(null);
-  const openMenu = openMenuState as MenuKey;
-
-  const [usernameDraft, setUsernameDraft] = React.useState(
-    String(storage.customUsername ?? "")
-  );
-  const [dateDraft, setDateDraft] = React.useState(
-    String(storage.sharedSince ?? "2020-01-01").slice(0, 10)
-  );
-  const [createdDraft, setCreatedDraft] = React.useState(
-    String(storage.accountCreatedAt ?? "2016-05-13").slice(0, 10)
-  );
-
-  const emitTimerRef = React.useRef(null as any);
-  const scheduleEmit = () => {
-    if (emitTimerRef.current) clearTimeout(emitTimerRef.current);
-    emitTimerRef.current = setTimeout(() => emitStoreUpdates(), 350);
-  };
-
-  React.useEffect(() => {
-    return () => {
-      if (emitTimerRef.current) clearTimeout(emitTimerRef.current);
-    };
-  }, []);
-
-  const selectedNitro =
-    NITRO_BADGE_TIERS.find((t) => t.key === storage.nitroBadgeTier)?.label ?? "Opal (72 mo)";
-  const selectedBoost =
-    BOOST_BADGE_TIERS.find((t) => t.key === storage.boostBadgeTier)?.label ?? "Level 9 (24 mo)";
-  const selectedCustom =
-    CUSTOM_BADGES.find((b) => b.key === storage.customBadge)?.label ?? "None";
-
-  const commitUsername = (value?: string) => {
-    storage.customUsername = String(value ?? usernameDraft);
-    emitStoreUpdates();
-  };
-
-  const commitDate = (value?: string) => {
-    const trimmed = String(value ?? dateDraft).trim();
-    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
-      storage.sharedSince = `${trimmed}T00:00:00.000Z`;
-      emitStoreUpdates();
-    }
-  };
-
-  const commitCreatedDate = (value?: string) => {
-    const trimmed = String(value ?? createdDraft).trim();
-    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
-      storage.accountCreatedAt = `${trimmed}T00:00:00.000Z`;
-      emitStoreUpdates();
-    }
-  };
-
-  return (
-    <ScrollView>
-      <FormSection title="Profile Tier Preview">
-        <FormSwitchRow
-          label="Enable preview"
-          value={!!storage.enabled}
-          onValueChange={(v: boolean) => {
-            storage.enabled = v;
-            emitStoreUpdates();
-          }}
-        />
-      </FormSection>
-
-      <FormSection title="Username & Dates">
-        <SafeTextInput
-          label="Custom username (leave empty for real)"
-          placeholder="Your display username"
-          value={usernameDraft}
-          onChangeText={(v: string) => {
-            setUsernameDraft(v);
-            storage.customUsername = v;
-            scheduleEmit();
-          }}
-          onBlur={() => commitUsername()}
-          onSubmitEditing={() => commitUsername()}
-        />
-        <SafeTextInput
-          label="Account creation date (YYYY-MM-DD)"
-          placeholder="2016-05-13"
-          value={createdDraft}
-          onChangeText={(v: string) => {
-            setCreatedDraft(v);
-            const trimmed = v.trim();
-            if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
-              storage.accountCreatedAt = `${trimmed}T00:00:00.000Z`;
-              scheduleEmit();
-            }
-          }}
-          onBlur={() => commitCreatedDate()}
-          onSubmitEditing={() => commitCreatedDate()}
-        />
-        <SafeTextInput
-          label="Badge date (YYYY-MM-DD)"
-          placeholder="2020-01-01"
-          value={dateDraft}
-          onChangeText={(v: string) => {
-            setDateDraft(v);
-            const trimmed = v.trim();
-            if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
-              storage.sharedSince = `${trimmed}T00:00:00.000Z`;
-              scheduleEmit();
-            }
-          }}
-          onBlur={() => commitDate()}
-          onSubmitEditing={() => commitDate()}
-        />
-        <FormRow
-          label={`Reroll badge date (${dateDraft})`}
-          onPress={() => {
-            rerollSeed();
-            setDateDraft(String(storage.sharedSince ?? "2020-01-01").slice(0, 10));
-          }}
-        />
-      </FormSection>
-
-      <FormSection title="Badges">
-        <FormRow
-          label="Nitro Badge"
-          subLabel={selectedNitro}
-          trailing={renderArrow()}
-          onPress={() => setOpenMenu((openMenu === "nitro" ? null : "nitro") as any)}
-        />
-        {openMenu === "nitro" &&
-          NITRO_BADGE_TIERS.map((tier) => (
-            <FormRadioRow
-              key={tier.key}
-              label={tier.label}
-              selected={storage.nitroBadgeTier === tier.key}
-              onPress={() => {
-                storage.nitroBadgeTier = tier.key;
-                storage.nitroTier = tier.key === "none" ? "none" : "nitro";
-                setOpenMenu(null as any);
-                emitStoreUpdates();
-              }}
-            />
-          ))}
-
-        <FormRow
-          label="Boosting Badge"
-          subLabel={selectedBoost}
-          trailing={renderArrow()}
-          onPress={() => setOpenMenu((openMenu === "boost" ? null : "boost") as any)}
-        />
-        {openMenu === "boost" &&
-          BOOST_BADGE_TIERS.map((tier) => (
-            <FormRadioRow
-              key={tier.key}
-              label={tier.label}
-              selected={storage.boostBadgeTier === tier.key}
-              onPress={() => {
-                storage.boostBadgeTier = tier.key;
-                storage.includeBoostMax = tier.key !== "none";
-                setOpenMenu(null as any);
-                emitStoreUpdates();
-              }}
-            />
-          ))}
-
-        <FormRow
-          label="Custom Badge"
-          subLabel={selectedCustom}
-          trailing={renderArrow()}
-          onPress={() => setOpenMenu((openMenu === "custom" ? null : "custom") as any)}
-        />
-        {openMenu === "custom" &&
-          CUSTOM_BADGES.map((badge) => (
-            <FormRadioRow
-              key={badge.key}
-              label={badge.label}
-              selected={storage.customBadge === badge.key}
-              onPress={() => {
-                storage.customBadge = badge.key;
-                setOpenMenu(null as any);
-                emitStoreUpdates();
-              }}
-            />
-          ))}
-      </FormSection>
-    </ScrollView>
-  );
+  const year = 2017 + Math.floor(Math.random() * 8);
+  const month = String(1 + Math.floor(Math.random() * 12)).padStart(2, "0");
+  const day = String(1 + Math.floor(Math.random() * 28)).padStart(2, "0");
+  storage.sharedSince = `${year}-${month}-${day}T00:00:00.000Z`;
+  emitStoreUpdates();
 }
