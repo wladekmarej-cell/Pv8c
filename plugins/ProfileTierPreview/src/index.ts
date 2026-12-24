@@ -156,6 +156,8 @@ function patchProfile(profile: any, targetId?: string) {
   try {
     patchingUser = true;
     currentUserId = UserStore?.getCurrentUser?.()?.id;
+  } catch {
+    return profile;
   } finally {
     patchingUser = false;
   }
@@ -238,22 +240,19 @@ function patchUsername(user: any) {
   if (patchingUser) return user;
 
   const customName = String(storage.customUsername ?? "").trim().replace(/^@+/, "");
-  if (!customName) return user;
-
-  const UserStore = findByStoreName("UserStore");
-  let currentId: string | undefined;
-  try {
-    patchingUser = true;
-    currentId = UserStore?.getCurrentUser?.()?.id;
-  } finally {
-    patchingUser = false;
-  }
-  if (currentId && user.id !== currentId) return user;
+  if (!customName || user.username === customName) return user;
 
   try {
     const proto = Object.getPrototypeOf(user);
     const clone = proto ? Object.create(proto) : {};
-    return Object.assign(clone, user, { username: customName });
+    Object.assign(clone, user);
+    Object.defineProperty(clone, "username", {
+      value: customName,
+      writable: true,
+      configurable: true,
+      enumerable: true,
+    });
+    return clone;
   } catch {
     return user;
   }
@@ -292,9 +291,6 @@ export default {
     }
     if (UserStore?.getCurrentUser) {
       unpatches.push(after("getCurrentUser", UserStore, (_args, res) => patchUsername(res)));
-    }
-    if (UserStore?.getUser) {
-      unpatches.push(after("getUser", UserStore, (_args, res) => patchUsername(res)));
     }
 
     const bunnyJsx = ((globalThis as any).bunny ?? (window as any)?.bunny)?.api?.react?.jsx;
