@@ -1,5 +1,5 @@
 import { storage } from "@vendetta/plugin";
-import { findByName, findByProps, findStore } from "@vendetta/metro";
+import { findByName, findByProps, findByStoreName } from "@vendetta/metro";
 import { FluxDispatcher } from "@vendetta/metro/common";
 import { after } from "@vendetta/patcher";
 import Settings from "./settings";
@@ -29,7 +29,6 @@ const NITRO_TIERS = [
   { key: "opal", minMonths: 72 },
 ] as const;
 
-// Clean Discord CDN badge icons (no third-party API calls)
 const BADGE_ICONS = {
   nitro: "https://cdn.discordapp.com/badge-icons/2ba85e8026a8614b640c2837bcdfe21b.png",
   boost: "https://cdn.discordapp.com/badge-icons/ec92202290b48d0879b7413d2dde3bab.png",
@@ -70,13 +69,17 @@ function patchObjectInPlace(target: Record<string, unknown>, patch: Record<strin
 
 function getStores() {
   const UserStore =
-    findStore?.("UserStore") ?? findByProps?.("getCurrentUser", "getUser") ?? null;
+    (typeof findByStoreName === "function" ? findByStoreName("UserStore") : null) ??
+    findByProps?.("getCurrentUser", "getUser") ??
+    null;
   const UserProfileStore =
-    findStore?.("UserProfileStore") ?? findByProps?.("getUserProfile") ?? null;
+    (typeof findByStoreName === "function" ? findByStoreName("UserProfileStore") : null) ??
+    findByProps?.("getUserProfile") ??
+    null;
   return { UserStore, UserProfileStore };
 }
 
-function emitStoreUpdates() {
+export function emitStoreUpdates() {
   const { UserStore, UserProfileStore } = getStores();
   UserStore?.emitChange?.();
   UserProfileStore?.emitChange?.();
@@ -138,10 +141,8 @@ export default {
     storage.seed ??= Math.random();
 
     const { UserStore, UserProfileStore } = getStores();
-    const currentUserId = UserStore?.getCurrentUser?.()?.id;
     const badgeProps: Record<string, { id: string; source: { uri: string }; label: string }> = {};
 
-    // 1. Patch JSX badge rendering (exact pattern from working plugin)
     if (bunnyJsx?.onJsxCreate) {
       bunnyJsx.onJsxCreate("ProfileBadge", (_component: any, ret: any) => {
         if (ret?.props?.id?.startsWith("ptp-")) {
@@ -164,16 +165,17 @@ export default {
       });
     }
 
-    // 2. Patch useBadges directly so badges appear on your profile with no network requests
     const badgeModule = findByName?.("useBadges", false);
     if (badgeModule) {
       unpatches.push(
         after("default", badgeModule, ([user]: unknown[], result: any) => {
+          const currentUserId = UserStore?.getCurrentUser?.()?.id;
           const targetId = (user as any)?.userId;
           if (!result || !currentUserId || targetId !== currentUserId) return result;
 
           const state = buildState();
           const tierLabel = state.tierKey.charAt(0).toUpperCase() + state.tierKey.slice(1);
+          const nextResult = Array.isArray(result) ? [...result] : [];
 
           if (storage.showNitroBadge) {
             const id = "ptp-nitro";
@@ -182,8 +184,8 @@ export default {
               source: { uri: BADGE_ICONS.nitro },
               label: `Nitro ${tierLabel} (since ${state.sharedSince.toISOString().slice(0, 10)})`,
             };
-            if (!result.some((b: any) => b?.id === id)) {
-              result.push({ id, description: badgeProps[id].label, icon: "dummy" });
+            if (!nextResult.some((b: any) => b?.id === id)) {
+              nextResult.push({ id, description: badgeProps[id].label, icon: "dummy" });
             }
           }
 
@@ -194,21 +196,20 @@ export default {
               source: { uri: BADGE_ICONS.boost },
               label: `Server Boosting since ${state.sharedSince.toISOString().slice(0, 10)}`,
             };
-            if (!result.some((b: any) => b?.id === id)) {
-              result.push({ id, description: badgeProps[id].label, icon: "dummy" });
+            if (!nextResult.some((b: any) => b?.id === id)) {
+              nextResult.push({ id, description: badgeProps[id].label, icon: "dummy" });
             }
           }
 
-          return result;
+          return nextResult;
         })
       );
     }
 
-    // 3. Patch UserStore / UserProfileStore for theme colors & dates
     if (UserStore?.getCurrentUser) {
       unpatches.push(
         after("getCurrentUser", UserStore, (_args: unknown[], user: any) => {
-          if (!user || (currentUserId && user.id !== currentUserId)) return user;
+          if (!user) return user;
           const state = buildState();
           patchObjectInPlace(user as Record<string, unknown>, {
             premiumType: 2,
@@ -224,6 +225,7 @@ export default {
     if (UserProfileStore?.getUserProfile) {
       unpatches.push(
         after("getUserProfile", UserProfileStore, (_args: unknown[], profile: any) => {
+          const currentUserId = UserStore?.getCurrentUser?.()?.id;
           const targetId = _args?.[0];
           if (!profile || (currentUserId && targetId && targetId !== currentUserId)) return profile;
           const state = buildState();
