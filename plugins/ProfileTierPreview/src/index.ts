@@ -4,11 +4,6 @@ import { storage } from "@vendetta/plugin";
 import { CUSTOM_BADGES, emitStoreUpdates, initDefaults } from "./constants";
 import Settings from "./settings";
 
-const MONTHS = [
-  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-] as const;
-
 const OPAL_NITRO = {
   id: "premium_tenure_72_month_v2",
   svg: "https://cdn.discordapp.com/assets/content/6aa7b974e34694c46a1cdfff1778d4f033a6eb4ea1a000bc22d11860d3ed3215.svg",
@@ -32,7 +27,6 @@ type SavedProfile = {
 };
 
 let unpatches: (() => void)[] = [];
-let patchingUser = false;
 const originals = new WeakMap<object, SavedProfile>();
 const touchedProfiles = new Set<object>();
 
@@ -40,37 +34,6 @@ function hexToInt(hex: unknown, fallback: number): number {
   const clean = String(hex ?? "").replace(/^#/, "");
   const parsed = Number.parseInt(clean, 16);
   return Number.isFinite(parsed) ? parsed : fallback;
-}
-
-function formatBadgeDate(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "Jan 1, 2020";
-  return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}`;
-}
-
-function formatShortDate(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "1/1/20";
-  return `${d.getUTCMonth() + 1}/${d.getUTCDate()}/${String(d.getUTCFullYear()).slice(-2)}`;
-}
-
-function parseCreatedDate(): Date | null {
-  const raw = String(storage.accountCreatedAt ?? "").trim();
-  const ymd = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
-  if (ymd) {
-    const ms = Date.UTC(Number(ymd[1]), Number(ymd[2]) - 1, Number(ymd[3]));
-    const d = new Date(ms);
-    if (
-      d.getUTCFullYear() !== Number(ymd[1]) ||
-      d.getUTCMonth() !== Number(ymd[2]) - 1 ||
-      d.getUTCDate() !== Number(ymd[3])
-    ) {
-      return null;
-    }
-    return d;
-  }
-  const d = new Date(raw);
-  return Number.isNaN(d.getTime()) ? null : d;
 }
 
 function cloneBadgeList(badges: any): any {
@@ -112,11 +75,7 @@ function restoreProfile(profile: Record<string, any>) {
 
 function buildState() {
   initDefaults();
-  const sharedSince = String(storage.sharedSince);
   return {
-    sharedSince,
-    dateLabel: formatBadgeDate(sharedSince),
-    shortDateLabel: formatShortDate(sharedSince),
     colorInt: hexToInt(storage.primaryHex, 0x5865f2),
     secondaryInt: hexToInt(storage.secondaryHex, 0xeb459e),
   };
@@ -134,7 +93,7 @@ function getTierIcon(badgeId: number, tierKey: string): { svg?: string; png?: st
   return {};
 }
 
-function patchBadges(savedBadges: any, dateLabel: string): any {
+function patchBadges(savedBadges: any): any {
   const nitroKey = String(storage.nitroBadgeTier ?? "opal");
   const boostKey = String(storage.boostBadgeTier ?? "level_9");
   const customKey = String(storage.customBadge ?? "none");
@@ -156,7 +115,7 @@ function patchBadges(savedBadges: any, dateLabel: string): any {
     const icons = getTierIcon(1, nitroKey);
     base.push({
       id: nitroKey === "opal" ? OPAL_NITRO.id : "premium",
-      description: `Subscriber since ${dateLabel}`,
+      description: "Nitro subscriber",
       icon: "7294f50817c5fe9fd98631d230ac2e5d",
       simple_icon_url: icons.svg,
       link: "https://discord.com/settings/premium",
@@ -167,7 +126,7 @@ function patchBadges(savedBadges: any, dateLabel: string): any {
     const icons = getTierIcon(12, boostKey);
     base.push({
       id: boostKey === "level_9" ? BOOST_LVL9.id : `guild_booster_${boostKey}`,
-      description: `Server boosting since ${dateLabel}`,
+      description: "Server boosting",
       icon: BOOST_LVL9.iconHash,
       simple_icon_url: icons.svg,
       link: "https://discord.com/settings/premium",
@@ -192,13 +151,7 @@ function patchProfile(profile: any, targetId?: string) {
   if (!profile || typeof profile !== "object") return profile;
 
   const UserStore = findByStoreName("UserStore");
-  let currentUserId: string | undefined;
-  try {
-    patchingUser = true;
-    currentUserId = UserStore?.getCurrentUser?.()?.id;
-  } finally {
-    patchingUser = false;
-  }
+  const currentUserId = UserStore?.getCurrentUser?.()?.id;
   if (!currentUserId) return profile;
   if (targetId && targetId !== currentUserId) return profile;
 
@@ -217,15 +170,15 @@ function patchProfile(profile: any, targetId?: string) {
 
   const patch = {
     premiumType: isNone ? 0 : 2,
-    premiumSince: isNone ? null : state.sharedSince,
-    premiumGuildSince: hasBoost ? state.sharedSince : null,
+    premiumSince: isNone ? null : saved.premiumSince,
+    premiumGuildSince: hasBoost ? saved.premiumGuildSince : null,
     accentColor: !isNone ? state.colorInt : saved.accentColor,
     themeColors: !isNone
       ? [state.colorInt, state.secondaryInt]
       : Array.isArray(saved.themeColors)
         ? [...saved.themeColors]
         : saved.themeColors,
-    badges: patchBadges(saved.badges, state.dateLabel),
+    badges: patchBadges(saved.badges),
   };
 
   try {
@@ -237,7 +190,6 @@ function patchProfile(profile: any, targetId?: string) {
 
 function patchDirectoryBadge(badge: any) {
   if (!badge || typeof badge !== "object" || storage.enabled === false) return badge;
-  const state = buildState();
   const nitroKey = String(storage.nitroBadgeTier ?? "opal");
   const boostKey = String(storage.boostBadgeTier ?? "level_9");
 
@@ -251,8 +203,6 @@ function patchDirectoryBadge(badge: any) {
       rarity: tier?.rarity ?? 5,
       current_tier: nitroKey,
       next_tier: null,
-      obtained_at: state.sharedSince,
-      info_label: `Subscriber since ${state.shortDateLabel}`,
       simple_icon_url: tier?.simple_icon_url ?? OPAL_NITRO.svg,
       simple_icon_raster_url: tier?.simple_icon_raster_url ?? OPAL_NITRO.png,
     };
@@ -268,8 +218,6 @@ function patchDirectoryBadge(badge: any) {
       rarity: tier?.rarity ?? 5,
       current_tier: boostKey,
       next_tier: null,
-      obtained_at: state.sharedSince,
-      info_label: `Boosting since ${state.shortDateLabel}`,
       simple_icon_url: tier?.simple_icon_url ?? BOOST_LVL9.svg,
       simple_icon_raster_url: tier?.simple_icon_raster_url ?? BOOST_LVL9.png,
     };
@@ -278,52 +226,11 @@ function patchDirectoryBadge(badge: any) {
   return badge;
 }
 
-function patchUser(user: any) {
-  if (!user || typeof user !== "object" || storage.enabled === false) return user;
-  if (patchingUser) return user;
-
-  const UserStore = findByStoreName("UserStore");
-  let currentId: string | undefined;
-  try {
-    patchingUser = true;
-    currentId = UserStore?.getCurrentUser?.()?.id;
-  } finally {
-    patchingUser = false;
-  }
-  if (currentId && user.id !== currentId) return user;
-
-  const customName = String(storage.customUsername ?? "").trim();
-  const createdDate = parseCreatedDate();
-  if (!customName && !createdDate) return user;
-
-  try {
-    const proto = Object.getPrototypeOf(user);
-    const clone = proto ? Object.create(proto) : {};
-    const overrides: Record<string, any> = {};
-    if (customName) {
-      overrides.username = customName;
-      overrides.globalName = customName;
-      overrides.global_name = customName;
-    }
-    Object.assign(clone, user, overrides);
-    if (createdDate) {
-      Object.defineProperty(clone, "createdAt", {
-        get: () => createdDate,
-        configurable: true,
-      });
-    }
-    return clone;
-  } catch {
-    return user;
-  }
-}
-
 export default {
   onLoad: () => {
     initDefaults();
     const UserProfileStore = findByStoreName("UserProfileStore");
     const BadgeDirectoryStore = findByStoreName("BadgeDirectoryStore");
-    const UserStore = findByStoreName("UserStore");
 
     if (UserProfileStore?.getUserProfile) {
       unpatches.push(
@@ -349,28 +256,19 @@ export default {
         )
       );
     }
-    if (UserStore?.getCurrentUser) {
-      unpatches.push(after("getCurrentUser", UserStore, (_args, res) => patchUser(res)));
-    }
-    if (UserStore?.getUser) {
-      unpatches.push(after("getUser", UserStore, (_args, res) => patchUser(res)));
-    }
 
     const bunnyJsx = ((globalThis as any).bunny ?? (window as any)?.bunny)?.api?.react?.jsx;
     if (bunnyJsx?.onJsxCreate) {
       const patchBadgeElement = (_component: any, ret: any) => {
         if (!ret?.props || storage.enabled === false) return;
         const id = String(ret.props.id ?? "");
-        const state = buildState();
 
         if (id === "premium" || id === OPAL_NITRO.id) {
           const icons = getTierIcon(1, String(storage.nitroBadgeTier ?? "opal"));
           if (icons.png) ret.props.source = { uri: icons.png };
-          ret.props.label = `Subscriber since ${state.dateLabel}`;
         } else if (id.startsWith("guild_booster")) {
           const icons = getTierIcon(12, String(storage.boostBadgeTier ?? "level_9"));
           if (icons.png) ret.props.source = { uri: icons.png };
-          ret.props.label = `Server boosting since ${state.dateLabel}`;
         }
       };
 
@@ -390,7 +288,6 @@ export default {
       } catch {}
     }
     unpatches = [];
-    patchingUser = false;
     for (const prof of touchedProfiles) {
       restoreProfile(prof as Record<string, any>);
     }
