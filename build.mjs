@@ -69,12 +69,16 @@ await esbuild.build({
   bundle: true,
   format: "iife",
   globalName: "ProfileTierPreview",
+  footer: {
+    js: "ProfileTierPreview = ProfileTierPreview.default ?? ProfileTierPreview;",
+  },
   plugins: [vendettaGlobalsPlugin],
   loader: {
     ".ts": "ts",
     ".tsx": "tsx",
   },
 });
+
 
 const built = await readFile(`${outDir}/index.js`, "utf8");
 if (/require\(["']@vendetta/.test(built)) {
