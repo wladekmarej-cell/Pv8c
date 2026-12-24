@@ -1,8 +1,7 @@
 import React from "react";
-import { ScrollView, TouchableOpacity, View } from "react-native";
 import { storage } from "@vendetta/plugin";
 import { useProxy } from "@vendetta/storage";
-import { Forms } from "@vendetta/ui/components";
+import * as UIComponents from "@vendetta/ui/components";
 import {
   TIER_KEYS,
   emitStoreUpdates,
@@ -11,6 +10,10 @@ import {
   type NitroTierKey,
 } from "./constants";
 
+const { Forms, General } = UIComponents as any;
+const { ScrollView } = General;
+const { FormRow, FormSection, FormSwitchRow, FormRadioRow } = Forms;
+
 export default function Settings() {
   useProxy(storage);
   initDefaults();
@@ -18,29 +21,29 @@ export default function Settings() {
   const currentTier = (storage.nitroTier ?? "nitro") as NitroTierKey;
 
   return (
-    <ScrollView style={{ flex: 1, padding: 12 }}>
-      <Forms.FormSection title="Profile Tier Preview">
-        <Forms.FormSwitchRow
+    <ScrollView>
+      <FormSection title="Profile Tier Preview">
+        <FormSwitchRow
           label="Enable preview"
-          value={Boolean(storage.enabled)}
+          value={!!storage.enabled}
           onValueChange={(v: boolean) => {
             storage.enabled = v;
             emitStoreUpdates();
           }}
         />
-        <Forms.FormSwitchRow
+        <FormSwitchRow
           label="Include max boost badge"
-          value={Boolean(storage.includeBoostMax)}
+          value={!!storage.includeBoostMax}
           onValueChange={(v: boolean) => {
             storage.includeBoostMax = v;
             emitStoreUpdates();
           }}
         />
-      </Forms.FormSection>
+      </FormSection>
 
-      <Forms.FormSection title="Nitro Tier">
+      <FormSection title="Nitro Tier">
         {TIER_KEYS.map((tier: NitroTierKey) => (
-          <Forms.FormRadioRow
+          <FormRadioRow
             key={tier}
             label={tier.toUpperCase()}
             selected={currentTier === tier}
@@ -50,17 +53,14 @@ export default function Settings() {
             }}
           />
         ))}
-      </Forms.FormSection>
+      </FormSection>
 
-      <Forms.FormSection title="Actions">
-        <View style={{ paddingVertical: 6 }}>
-          <TouchableOpacity onPress={rerollSeed}>
-            <Forms.FormText>
-              Reroll boost/premium date ({String(storage.sharedSince)})
-            </Forms.FormText>
-          </TouchableOpacity>
-        </View>
-      </Forms.FormSection>
+      <FormSection title="Actions">
+        <FormRow
+          label={`Reroll boost/premium date (${String(storage.sharedSince)})`}
+          onPress={rerollSeed}
+        />
+      </FormSection>
     </ScrollView>
   );
 }
