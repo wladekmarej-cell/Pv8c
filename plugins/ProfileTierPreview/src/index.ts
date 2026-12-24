@@ -274,14 +274,35 @@ function patchProfile(profile: any, targetId?: string) {
   }
 }
 
+function unlockTiers(tiers: any, targetKey: string, nowIso: string) {
+  if (!Array.isArray(tiers)) return { tiers, obtainedMap: {} as Record<string, string> };
+  const targetIdx = tiers.findIndex((t: any) => t?.key === targetKey);
+  const obtainedMap: Record<string, string> = {};
+  const mapped = tiers.map((t: any, idx: number) => {
+    if (!t || typeof t !== "object") return t;
+    const isUnlocked = targetIdx >= 0 ? idx <= targetIdx : true;
+    if (t.key && isUnlocked) obtainedMap[String(t.key)] = nowIso;
+    return {
+      ...t,
+      owned: isUnlocked,
+      unlocked: isUnlocked,
+      locked: !isUnlocked,
+    };
+  });
+  return { tiers: mapped, obtainedMap };
+}
+
 function patchDirectoryBadge(badge: any) {
   if (!badge || typeof badge !== "object" || storage.enabled === false) return badge;
   const nitroKey = String(storage.nitroBadgeTier ?? "opal");
   const boostKey = String(storage.boostBadgeTier ?? "level_9");
+  const nowIso = new Date().toISOString();
 
   if (badge.badge_id === 1) {
     if (nitroKey === "none") return { ...badge, owned: false, hidden: true };
-    const tier = badge.tiers?.find?.((t: any) => t?.key === nitroKey);
+    const { tiers, obtainedMap } = unlockTiers(badge.tiers, nitroKey, nowIso);
+    const tier = tiers.find?.((t: any) => t?.key === nitroKey);
+    const icons = getTierIcon(1, nitroKey);
     return {
       ...badge,
       owned: true,
@@ -289,14 +310,19 @@ function patchDirectoryBadge(badge: any) {
       rarity: tier?.rarity ?? 5,
       current_tier: nitroKey,
       next_tier: null,
-      simple_icon_url: tier?.simple_icon_url ?? OPAL_NITRO.svg,
-      simple_icon_raster_url: tier?.simple_icon_raster_url ?? OPAL_NITRO.png,
+      tier_obtained_at: { ...(badge.tier_obtained_at ?? {}), ...obtainedMap },
+      tiers,
+      simple_icon_url: icons.svg ?? tier?.simple_icon_url ?? OPAL_NITRO.svg,
+      simple_icon_raster_url: icons.png ?? tier?.simple_icon_raster_url ?? OPAL_NITRO.png,
+      complex_icon_static_url: icons.png ?? icons.svg ?? badge.complex_icon_static_url,
     };
   }
 
   if (badge.badge_id === 12) {
     if (boostKey === "none") return { ...badge, hidden: true };
-    const tier = badge.tiers?.find?.((t: any) => t?.key === boostKey);
+    const { tiers, obtainedMap } = unlockTiers(badge.tiers, boostKey, nowIso);
+    const tier = tiers.find?.((t: any) => t?.key === boostKey);
+    const icons = getTierIcon(12, boostKey);
     return {
       ...badge,
       owned: true,
@@ -304,8 +330,11 @@ function patchDirectoryBadge(badge: any) {
       rarity: tier?.rarity ?? 5,
       current_tier: boostKey,
       next_tier: null,
-      simple_icon_url: tier?.simple_icon_url ?? BOOST_LVL9.svg,
-      simple_icon_raster_url: tier?.simple_icon_raster_url ?? BOOST_LVL9.png,
+      tier_obtained_at: { ...(badge.tier_obtained_at ?? {}), ...obtainedMap },
+      tiers,
+      simple_icon_url: icons.svg ?? tier?.simple_icon_url ?? BOOST_LVL9.svg,
+      simple_icon_raster_url: icons.png ?? tier?.simple_icon_raster_url ?? BOOST_LVL9.png,
+      complex_icon_static_url: icons.png ?? icons.svg ?? badge.complex_icon_static_url,
     };
   }
 
@@ -382,6 +411,24 @@ export default {
         )
       );
     }
+    for (const methodName of ["getBadgeTiers", "getTiers"]) {
+      if (typeof BadgeDirectoryStore?.[methodName] === "function") {
+        unpatches.push(
+          after(methodName, BadgeDirectoryStore, (args, res) => {
+            if (!Array.isArray(res) || storage.enabled === false) return res;
+            const badgeId = Number(args?.[0]);
+            const key =
+              badgeId === 1
+                ? String(storage.nitroBadgeTier ?? "opal")
+                : badgeId === 12
+                  ? String(storage.boostBadgeTier ?? "level_9")
+                  : null;
+            if (!key || key === "none") return res;
+            return unlockTiers(res, key, new Date().toISOString()).tiers;
+          })
+        );
+      }
+    }
     if (UserStore?.getCurrentUser) {
       unpatches.push(after("getCurrentUser", UserStore, (_args, res) => patchUsername(res)));
     }
@@ -395,7 +442,9 @@ export default {
         const boostKey = String(storage.boostBadgeTier ?? "level_9");
 
         const id = String(ret.props.id ?? ret.props.badgeId ?? ret.props.name ?? "");
-        const uri = String(ret.props?.source?.uri ?? ret.props?.uri ?? "");
+        const uri = String(
+          ret.props?.source?.uri ?? ret.props?.uri ?? ret.props?.complex_icon_static_url ?? ""
+        );
 
         const isNitro =
           id === "premium" ||
