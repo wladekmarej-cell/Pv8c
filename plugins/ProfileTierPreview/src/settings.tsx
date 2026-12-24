@@ -1,6 +1,7 @@
+import React from "react";
+import { ScrollView, TouchableOpacity, View } from "react-native";
 import { storage } from "@vendetta/plugin";
 import { useProxy } from "@vendetta/storage";
-import { React, ReactNative as RN } from "@vendetta/metro/common";
 import { Forms } from "@vendetta/ui/components";
 import {
   TIER_KEYS,
@@ -17,9 +18,9 @@ export default function Settings() {
   const currentTier = (storage.nitroTier ?? "nitro") as NitroTierKey;
 
   return (
-    <RN.ScrollView style={{ flex: 1, padding: 12 }}>
+    <ScrollView style={{ flex: 1, padding: 12 }}>
       <Forms.FormSection title="Profile Tier Preview">
-        <Forms.FormSwitch
+        <Forms.FormSwitchRow
           label="Enable preview"
           value={Boolean(storage.enabled)}
           onValueChange={(v: boolean) => {
@@ -27,7 +28,7 @@ export default function Settings() {
             emitStoreUpdates();
           }}
         />
-        <Forms.FormSwitch
+        <Forms.FormSwitchRow
           label="Include max boost badge"
           value={Boolean(storage.includeBoostMax)}
           onValueChange={(v: boolean) => {
@@ -52,14 +53,14 @@ export default function Settings() {
       </Forms.FormSection>
 
       <Forms.FormSection title="Actions">
-        <Forms.FormRow
-          label="Reroll boost/premium date"
-          sublabel={String(storage.sharedSince)}
-          onPress={() => {
-            rerollSeed();
-          }}
-        />
+        <View style={{ paddingVertical: 6 }}>
+          <TouchableOpacity onPress={rerollSeed}>
+            <Forms.FormText>
+              Reroll boost/premium date ({String(storage.sharedSince)})
+            </Forms.FormText>
+          </TouchableOpacity>
+        </View>
       </Forms.FormSection>
-    </RN.ScrollView>
+    </ScrollView>
   );
 }
