@@ -1,149 +1,274 @@
 import { findByProps, findByStoreName } from "@vendetta/metro";
 import { after } from "@vendetta/patcher";
 import { storage } from "@vendetta/plugin";
-import {
-  BADGE_IDS,
-  BOOST_TIERS,
-  EXTRA_BADGES,
-  HYPESQUAD_HOUSES,
-  NITRO_TIERS,
-  emitStoreUpdates,
-  initDefaults,
-} from "./constants";
+import { CUSTOM_BADGES, emitStoreUpdates, initDefaults } from "./constants";
 import Settings from "./settings";
 
-const OPAL_PNG = "https://cdn.discordapp.com/assets/content/0ea657f714e23f68c889d023035f9ea16ddf59acef5800ab95f041505aa7158d.png";
-const BOOST9_PNG = "https://cdn.discordapp.com/badge-icons/ec92202290b48d0879b7413d2dde3bab.png";
+const MONTHS = [
+  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+] as const;
+
+const OPAL_NITRO = {
+  id: "premium_tenure_72_month_v2",
+  svg: "https://cdn.discordapp.com/assets/content/6aa7b974e34694c46a1cdfff1778d4f033a6eb4ea1a000bc22d11860d3ed3215.svg",
+  png: "https://cdn.discordapp.com/assets/content/0ea657f714e23f68c889d023035f9ea16ddf59acef5800ab95f041505aa7158d.png",
+};
+
+const BOOST_LVL9 = {
+  id: "guild_booster_lvl9",
+  iconHash: "ec92202290b48d0879b7413d2dde3bab",
+  svg: "https://cdn.discordapp.com/assets/content/90ced1c5e3ffa4fbe6cf0dc93bdab44650b55b02a0e61d70badd3f3524e7436c.svg",
+  png: "https://cdn.discordapp.com/badge-icons/ec92202290b48d0879b7413d2dde3bab.png",
+};
+
+type SavedProfile = {
+  premiumType: any;
+  premiumSince: any;
+  premiumGuildSince: any;
+  accentColor: any;
+  themeColors: any;
+  badges: any;
+};
 
 let unpatches: (() => void)[] = [];
 let patchingUser = false;
+const originals = new WeakMap<object, SavedProfile>();
+const touchedProfiles = new Set<object>();
 
-function resolveCopiedUser() {
-  const query = String(storage.copyFromHandle ?? "").trim().replace(/^@+/, "").toLowerCase();
-  if (!query) return null;
-  const UserStore = findByStoreName("UserStore");
-  if (/^\d{15,22}$/.test(query)) return UserStore?.getUser?.(query) ?? null;
-  const users = UserStore?.getUsers?.();
-  if (!users || typeof users !== "object") return null;
-  return Object.values(users).find((u: any) => String(u?.username ?? "").toLowerCase() === query) ?? null;
+function hexToInt(hex: unknown, fallback: number): number {
+  const clean = String(hex ?? "").replace(/^#/, "");
+  const parsed = Number.parseInt(clean, 16);
+  return Number.isFinite(parsed) ? parsed : fallback;
 }
 
-function getEffectiveConfig() {
+function formatBadgeDate(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "Jan 1, 2020";
+  return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}`;
+}
+
+function formatShortDate(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "1/1/20";
+  return `${d.getUTCMonth() + 1}/${d.getUTCDate()}/${String(d.getUTCFullYear()).slice(-2)}`;
+}
+
+function parseCreatedDate(): Date | null {
+  const raw = String(storage.accountCreatedAt ?? "").trim();
+  if (!raw) return null;
+  const d = new Date(raw);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+function cloneBadgeList(badges: any): any {
+  if (!Array.isArray(badges)) return badges;
+  return badges.map((b) => (b && typeof b === "object" ? { ...b } : b));
+}
+
+function saveOriginal(profile: Record<string, any>) {
+  if (originals.has(profile)) return;
+  originals.set(profile, {
+    premiumType: profile.premiumType,
+    premiumSince: profile.premiumSince,
+    premiumGuildSince: profile.premiumGuildSince,
+    accentColor: profile.accentColor,
+    themeColors: Array.isArray(profile.themeColors)
+      ? [...profile.themeColors]
+      : profile.themeColors,
+    badges: cloneBadgeList(profile.badges),
+  });
+  touchedProfiles.add(profile);
+}
+
+function restoreProfile(profile: Record<string, any>) {
+  const saved = originals.get(profile);
+  if (!saved) return;
+  try {
+    Object.assign(profile, {
+      premiumType: saved.premiumType,
+      premiumSince: saved.premiumSince,
+      premiumGuildSince: saved.premiumGuildSince,
+      accentColor: saved.accentColor,
+      themeColors: Array.isArray(saved.themeColors)
+        ? [...saved.themeColors]
+        : saved.themeColors,
+      badges: cloneBadgeList(saved.badges),
+    });
+  } catch {}
+}
+
+function buildState() {
   initDefaults();
-  const copied = resolveCopiedUser();
-  const copiedProfile = copied ? findByStoreName("UserProfileStore")?.getUserProfile?.(copied.id) : null;
-
-  const username = String(storage.customUsername ?? "").trim().replace(/^@+/, "") || copied?.username || "";
-  const globalName = String(storage.customDisplayName ?? "").trim() || copied?.globalName || "";
-  const bio = String(storage.customBio ?? "").trim() || copiedProfile?.bio || "";
-  const createdAtRaw = String(storage.customCreatedAt ?? "").trim();
-
+  const sharedSince = String(storage.sharedSince);
   return {
-    enabled: storage.enabled !== false,
-    badgeMode: String(storage.badgeMode ?? "keep"),
-    username,
-    globalName,
-    bio,
-    createdAtRaw,
-    nitroTierKey: String(storage.nitroBadgeTier ?? "keep"),
-    boostTierKey: String(storage.boostBadgeTier ?? "keep"),
-    hypesquadHouse: String(storage.hypesquadHouse ?? "none"),
-    extraBadges: String(storage.extraBadges ?? "")
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean),
+    sharedSince,
+    dateLabel: formatBadgeDate(sharedSince),
+    shortDateLabel: formatShortDate(sharedSince),
+    colorInt: hexToInt(storage.primaryHex, 0x5865f2),
+    secondaryInt: hexToInt(storage.secondaryHex, 0xeb459e),
   };
 }
 
-function cloneWithProto(obj: any, overrides: Record<string, any>) {
-  if (!obj || typeof obj !== "object") return obj;
+function getTierIcon(badgeId: number, tierKey: string): { svg?: string; png?: string } {
+  if (badgeId === 1 && tierKey === "opal") return { svg: OPAL_NITRO.svg, png: OPAL_NITRO.png };
+  if (badgeId === 12 && tierKey === "level_9") return { svg: BOOST_LVL9.svg, png: BOOST_LVL9.png };
   try {
-    const proto = Object.getPrototypeOf(obj);
-    const clone = proto ? Object.create(proto) : {};
-    return Object.assign(clone, obj, overrides);
-  } catch {
-    return obj;
-  }
+    const bds = findByStoreName("BadgeDirectoryStore");
+    const entry = bds?.getBadgeById?.(badgeId);
+    const tier = entry?.tiers?.find?.((t: any) => t?.key === tierKey);
+    if (tier) return { svg: tier.simple_icon_url, png: tier.simple_icon_raster_url };
+  } catch {}
+  return {};
 }
 
-function patchUserObj(user: any) {
-  const cfg = getEffectiveConfig();
-  if (!cfg.enabled || !user || patchingUser) return user;
+function patchBadges(savedBadges: any, dateLabel: string): any {
+  const nitroKey = String(storage.nitroBadgeTier ?? "opal");
+  const boostKey = String(storage.boostBadgeTier ?? "level_9");
+  const customKey = String(storage.customBadge ?? "none");
 
-  const UserStore = findByStoreName("UserStore");
-  let currentId: string | undefined;
-  try {
-    patchingUser = true;
-    currentId = UserStore?.getCurrentUser?.()?.id;
-  } finally {
-    patchingUser = false;
-  }
-  if (!currentId || user.id !== currentId) return user;
-
-  const overrides: Record<string, any> = {};
-  if (cfg.username) overrides.username = cfg.username;
-  if (cfg.globalName) {
-    overrides.globalName = cfg.globalName;
-    overrides.global_name = cfg.globalName;
-  }
-  if (cfg.nitroTierKey !== "keep") overrides.premiumType = 2;
-
-  return Object.keys(overrides).length ? cloneWithProto(user, overrides) : user;
-}
-
-function buildBadges(origBadges: any[], cfg: ReturnType<typeof getEffectiveConfig>) {
-  if (cfg.badgeMode === "hide") return [];
-  if (cfg.badgeMode === "keep") return origBadges;
-
-  const base = Array.isArray(origBadges)
-    ? origBadges.filter((b) => {
-        const id = String(b?.id ?? "");
-        return id !== "premium" && !id.startsWith("premium_") && !id.startsWith("guild_booster_");
-      })
+  const customIds = new Set(CUSTOM_BADGES.map((b) => b.key));
+  const base = Array.isArray(savedBadges)
+    ? savedBadges
+        .filter((b) => {
+          const id = String(b?.id ?? "");
+          if (id === "premium" || id.startsWith("premium_tenure")) return false;
+          if (id.startsWith("guild_booster")) return false;
+          if (customIds.has(id as any)) return false;
+          return true;
+        })
+        .map((b) => (b && typeof b === "object" ? { ...b } : b))
     : [];
 
-  const dateLabel = cfg.createdAtRaw || String(storage.sharedSince ?? "2020-01-01").slice(0, 10);
-
-  if (cfg.nitroTierKey !== "keep") {
-    const tier = NITRO_TIERS.find((t) => t.key === cfg.nitroTierKey);
+  if (nitroKey !== "none") {
+    const icons = getTierIcon(1, nitroKey);
     base.push({
-      id: cfg.nitroTierKey === "opal" ? "premium_tenure_72_month_v2" : "premium",
+      id: nitroKey === "opal" ? OPAL_NITRO.id : "premium",
       description: `Subscriber since ${dateLabel}`,
       icon: "7294f50817c5fe9fd98631d230ac2e5d",
-      simple_icon_url: tier?.svgUrl,
+      simple_icon_url: icons.svg,
       link: "https://discord.com/settings/premium",
     });
   }
 
-  if (cfg.boostTierKey !== "keep") {
-    const tier = BOOST_TIERS.find((t) => t.key === cfg.boostTierKey);
+  if (boostKey !== "none") {
+    const icons = getTierIcon(12, boostKey);
     base.push({
-      id: cfg.boostTierKey === "level_9" ? "guild_booster_lvl9" : `guild_booster_${cfg.boostTierKey}`,
+      id: boostKey === "level_9" ? BOOST_LVL9.id : `guild_booster_${boostKey}`,
       description: `Server boosting since ${dateLabel}`,
-      icon: "ec92202290b48d0879b7413d2dde3bab",
-      simple_icon_url: tier?.svgUrl,
-      link: "https://discord.com/settings/guild-boosting",
+      icon: BOOST_LVL9.iconHash,
+      simple_icon_url: icons.svg,
+      link: "https://discord.com/settings/premium",
     });
   }
 
-  const house = HYPESQUAD_HOUSES.find((h) => h.key === cfg.hypesquadHouse);
-  if (house?.profileId && !base.some((b) => b?.id === house.profileId)) {
-    base.push({ id: house.profileId, description: house.label, icon: "8a57d9b2e5f5c6b0d5b5d5e0f0a0b0c0" });
-  }
-
-  for (const key of cfg.extraBadges) {
-    const spec = EXTRA_BADGES.find((e) => e.key === key);
-    if (spec && !base.some((b) => b?.id === spec.profileId)) {
-      base.push({ id: spec.profileId, description: spec.label, icon: spec.icon });
+  if (customKey !== "none") {
+    const customDef = CUSTOM_BADGES.find((b) => b.key === customKey);
+    if (customDef && "icon" in customDef) {
+      base.push({
+        id: customDef.key,
+        description: customDef.description,
+        icon: customDef.icon,
+      });
     }
   }
 
   return base;
 }
 
-function patchProfileObj(profile: any, targetId?: string) {
-  const cfg = getEffectiveConfig();
-  if (!cfg.enabled || !profile) return profile;
+function patchProfile(profile: any, targetId?: string) {
+  if (!profile || typeof profile !== "object") return profile;
+
+  const UserStore = findByStoreName("UserStore");
+  let currentUserId: string | undefined;
+  try {
+    patchingUser = true;
+    currentUserId = UserStore?.getCurrentUser?.()?.id;
+  } finally {
+    patchingUser = false;
+  }
+  if (!currentUserId) return profile;
+  if (targetId && targetId !== currentUserId) return profile;
+
+  saveOriginal(profile);
+  const saved = originals.get(profile);
+  if (!saved) return profile;
+
+  if (storage.enabled === false) {
+    restoreProfile(profile);
+    return profile;
+  }
+
+  const state = buildState();
+  const isNone = storage.nitroBadgeTier === "none";
+  const hasBoost = storage.boostBadgeTier !== "none";
+
+  const patch = {
+    premiumType: isNone ? 0 : 2,
+    premiumSince: isNone ? null : state.sharedSince,
+    premiumGuildSince: hasBoost ? state.sharedSince : null,
+    accentColor: !isNone ? state.colorInt : saved.accentColor,
+    themeColors: !isNone
+      ? [state.colorInt, state.secondaryInt]
+      : Array.isArray(saved.themeColors)
+        ? [...saved.themeColors]
+        : saved.themeColors,
+    badges: patchBadges(saved.badges, state.dateLabel),
+  };
+
+  try {
+    return Object.assign(profile, patch);
+  } catch {
+    return { ...profile, ...patch };
+  }
+}
+
+function patchDirectoryBadge(badge: any) {
+  if (!badge || typeof badge !== "object" || storage.enabled === false) return badge;
+  const state = buildState();
+  const nitroKey = String(storage.nitroBadgeTier ?? "opal");
+  const boostKey = String(storage.boostBadgeTier ?? "level_9");
+
+  if (badge.badge_id === 1) {
+    if (nitroKey === "none") return { ...badge, owned: false, hidden: true };
+    const tier = badge.tiers?.find?.((t: any) => t?.key === nitroKey);
+    return {
+      ...badge,
+      owned: true,
+      hidden: false,
+      rarity: tier?.rarity ?? 5,
+      current_tier: nitroKey,
+      next_tier: null,
+      obtained_at: state.sharedSince,
+      info_label: `Subscriber since ${state.shortDateLabel}`,
+      simple_icon_url: tier?.simple_icon_url ?? OPAL_NITRO.svg,
+      simple_icon_raster_url: tier?.simple_icon_raster_url ?? OPAL_NITRO.png,
+    };
+  }
+
+  if (badge.badge_id === 12) {
+    if (boostKey === "none") return { ...badge, hidden: true };
+    const tier = badge.tiers?.find?.((t: any) => t?.key === boostKey);
+    return {
+      ...badge,
+      owned: true,
+      hidden: false,
+      rarity: tier?.rarity ?? 5,
+      current_tier: boostKey,
+      next_tier: null,
+      obtained_at: state.sharedSince,
+      info_label: `Boosting since ${state.shortDateLabel}`,
+      simple_icon_url: tier?.simple_icon_url ?? BOOST_LVL9.svg,
+      simple_icon_raster_url: tier?.simple_icon_raster_url ?? BOOST_LVL9.png,
+    };
+  }
+
+  return badge;
+}
+
+function patchUser(user: any) {
+  if (!user || typeof user !== "object" || storage.enabled === false) return user;
+  if (patchingUser) return user;
 
   const UserStore = findByStoreName("UserStore");
   let currentId: string | undefined;
@@ -153,78 +278,53 @@ function patchProfileObj(profile: any, targetId?: string) {
   } finally {
     patchingUser = false;
   }
-  if (!currentId || (targetId && targetId !== currentId)) return profile;
+  if (currentId && user.id !== currentId) return user;
 
-  const patch: Record<string, any> = {
-    badges: buildBadges(profile.badges, cfg),
-  };
-  if (cfg.bio) patch.bio = cfg.bio;
-  if (cfg.nitroTierKey !== "keep") {
-    patch.premiumType = 2;
-    patch.premiumSince = cfg.createdAtRaw ? `${cfg.createdAtRaw}T00:00:00.000Z` : storage.sharedSince;
-  }
-  if (cfg.boostTierKey !== "keep") {
-    patch.premiumGuildSince = cfg.createdAtRaw ? `${cfg.createdAtRaw}T00:00:00.000Z` : storage.sharedSince;
-  }
+  const customName = String(storage.customUsername ?? "").trim();
+  const createdDate = parseCreatedDate();
+  if (!customName && !createdDate) return user;
 
   try {
-    return Object.assign(profile, patch);
+    const proto = Object.getPrototypeOf(user);
+    const clone = proto ? Object.create(proto) : {};
+    const overrides: Record<string, any> = {};
+    if (customName) {
+      overrides.username = customName;
+      overrides.globalName = customName;
+      overrides.global_name = customName;
+    }
+    Object.assign(clone, user, overrides);
+    if (createdDate) {
+      Object.defineProperty(clone, "createdAt", {
+        get: () => createdDate,
+        configurable: true,
+      });
+    }
+    return clone;
   } catch {
-    return cloneWithProto(profile, patch);
+    return user;
   }
-}
-
-function patchDirectoryBadge(badge: any) {
-  const cfg = getEffectiveConfig();
-  if (!cfg.enabled || !badge) return badge;
-  if (cfg.badgeMode === "hide") return { ...badge, owned: false, hidden: true };
-  if (cfg.badgeMode === "keep") return badge;
-
-  if (badge.badge_id === BADGE_IDS.NITRO && cfg.nitroTierKey !== "keep") {
-    const tier = NITRO_TIERS.find((t) => t.key === cfg.nitroTierKey);
-    return {
-      ...badge,
-      owned: true,
-      hidden: false,
-      current_tier: cfg.nitroTierKey,
-      simple_icon_url: tier?.svgUrl ?? badge.simple_icon_url,
-      simple_icon_raster_url: cfg.nitroTierKey === "opal" ? OPAL_PNG : badge.simple_icon_raster_url,
-    };
-  }
-
-  if (badge.badge_id === BADGE_IDS.SERVER_BOOSTING && cfg.boostTierKey !== "keep") {
-    const tier = BOOST_TIERS.find((t) => t.key === cfg.boostTierKey);
-    return {
-      ...badge,
-      owned: true,
-      hidden: false,
-      current_tier: cfg.boostTierKey,
-      simple_icon_url: tier?.svgUrl ?? badge.simple_icon_url,
-      simple_icon_raster_url: cfg.boostTierKey === "level_9" ? BOOST9_PNG : badge.simple_icon_raster_url,
-    };
-  }
-
-  return badge;
 }
 
 export default {
   onLoad: () => {
     initDefaults();
-    const UserStore = findByStoreName("UserStore");
     const UserProfileStore = findByStoreName("UserProfileStore");
     const BadgeDirectoryStore = findByStoreName("BadgeDirectoryStore");
+    const UserStore = findByStoreName("UserStore");
     const SnowflakeUtils = findByProps("extractTimestamp");
 
-    if (UserStore?.getCurrentUser) {
-      unpatches.push(after("getCurrentUser", UserStore, (_args, res) => patchUserObj(res)));
-    }
-    if (UserStore?.getUser) {
-      unpatches.push(after("getUser", UserStore, (_args, res) => patchUserObj(res)));
-    }
     if (UserProfileStore?.getUserProfile) {
       unpatches.push(
         after("getUserProfile", UserProfileStore, (args, res) =>
-          patchProfileObj(res, typeof args?.[0] === "string" ? args[0] : undefined)
+          patchProfile(res, typeof args?.[0] === "string" ? args[0] : undefined)
+        )
+      );
+    }
+    if (UserProfileStore?.getGuildMemberProfile) {
+      unpatches.push(
+        after("getGuildMemberProfile", UserProfileStore, (args, res) =>
+          patchProfile(res, typeof args?.[0] === "string" ? args[0] : undefined)
         )
       );
     }
@@ -238,36 +338,47 @@ export default {
         )
       );
     }
+    if (UserStore?.getCurrentUser) {
+      unpatches.push(after("getCurrentUser", UserStore, (_args, res) => patchUser(res)));
+    }
+    if (UserStore?.getUser) {
+      unpatches.push(after("getUser", UserStore, (_args, res) => patchUser(res)));
+    }
     if (SnowflakeUtils?.extractTimestamp) {
       unpatches.push(
         after("extractTimestamp", SnowflakeUtils, (args, res) => {
-          const cfg = getEffectiveConfig();
+          if (storage.enabled === false) return res;
+          const createdDate = parseCreatedDate();
+          if (!createdDate) return res;
           const currentId = UserStore?.getCurrentUser?.()?.id;
-          if (!cfg.enabled || !cfg.createdAtRaw || !currentId || args?.[0] !== currentId) return res;
-          const ms = Date.parse(`${cfg.createdAtRaw}T00:00:00.000Z`);
-          return Number.isNaN(ms) ? res : ms;
+          if (!currentId || args?.[0] !== currentId) return res;
+          return createdDate.getTime();
         })
       );
     }
 
     const bunnyJsx = ((globalThis as any).bunny ?? (window as any)?.bunny)?.api?.react?.jsx;
     if (bunnyJsx?.onJsxCreate) {
-      const hookBadge = (_comp: any, ret: any) => {
-        const cfg = getEffectiveConfig();
-        if (!cfg.enabled || cfg.badgeMode !== "show" || !ret?.props) return;
+      const patchBadgeElement = (_component: any, ret: any) => {
+        if (!ret?.props || storage.enabled === false) return;
         const id = String(ret.props.id ?? "");
-        if (id === "premium" || id.startsWith("premium_")) {
-          const tier = NITRO_TIERS.find((t) => t.key === cfg.nitroTierKey);
-          if (tier?.svgUrl) ret.props.source = { uri: cfg.nitroTierKey === "opal" ? OPAL_PNG : tier.svgUrl };
-        } else if (id.startsWith("guild_booster_")) {
-          const tier = BOOST_TIERS.find((t) => t.key === cfg.boostTierKey);
-          if (tier?.svgUrl) ret.props.source = { uri: cfg.boostTierKey === "level_9" ? BOOST9_PNG : tier.svgUrl };
+        const state = buildState();
+
+        if (id === "premium" || id === OPAL_NITRO.id) {
+          const icons = getTierIcon(1, String(storage.nitroBadgeTier ?? "opal"));
+          if (icons.png) ret.props.source = { uri: icons.png };
+          ret.props.label = `Subscriber since ${state.dateLabel}`;
+        } else if (id.startsWith("guild_booster")) {
+          const icons = getTierIcon(12, String(storage.boostBadgeTier ?? "level_9"));
+          if (icons.png) ret.props.source = { uri: icons.png };
+          ret.props.label = `Server boosting since ${state.dateLabel}`;
         }
       };
-      const s1 = bunnyJsx.onJsxCreate("ProfileBadge", hookBadge);
-      const s2 = bunnyJsx.onJsxCreate("RenderBadge", hookBadge);
-      if (typeof s1 === "function") unpatches.push(s1);
-      if (typeof s2 === "function") unpatches.push(s2);
+
+      const stopProfileBadge = bunnyJsx.onJsxCreate("ProfileBadge", patchBadgeElement);
+      const stopRenderBadge = bunnyJsx.onJsxCreate("RenderBadge", patchBadgeElement);
+      if (typeof stopProfileBadge === "function") unpatches.push(stopProfileBadge);
+      if (typeof stopRenderBadge === "function") unpatches.push(stopRenderBadge);
     }
 
     emitStoreUpdates();
@@ -281,6 +392,10 @@ export default {
     }
     unpatches = [];
     patchingUser = false;
+    for (const prof of touchedProfiles) {
+      restoreProfile(prof as Record<string, any>);
+    }
+    touchedProfiles.clear();
     emitStoreUpdates();
   },
 
