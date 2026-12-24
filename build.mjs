@@ -5,26 +5,8 @@ import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 const vendettaGlobalsPlugin = {
   name: "vendetta-globals",
   setup(build) {
-    // @vendetta/plugin does not exist on this Revenge build, so shim it using vendetta.plugins + vendetta.storage
-    build.onResolve({ filter: /^@vendetta\/plugin$/ }, () => ({
-      path: "plugin-shim",
-      namespace: "vendetta-plugin-shim",
-    }));
-
-    build.onLoad({ filter: /.*/, namespace: "vendetta-plugin-shim" }, () => ({
-      contents: `
-        const v = globalThis.vendetta;
-        const registry = v?.plugins?.plugins ?? {};
-        const key = Object.keys(registry).find((k) => k.includes("ProfileTierPreview")) ?? "ProfileTierPreview";
-        const entry = registry[key] ?? {};
-        const rawStorage = entry.storage ?? v?.storage?.createStorage?.(key) ?? {};
-        const proxied = v?.storage?.createProxy ? v.storage.createProxy(rawStorage) : null;
-        const storage = Array.isArray(proxied) ? proxied[0] : (proxied ?? rawStorage);
-        module.exports = { storage, plugin: entry, id: key };
-      `,
-      loader: "js",
-    }));
-
+    // Match the working scripts/build.mjs: map @vendetta/* to bare vendetta.*
+    // so the loader's scoped vendetta.plugin (with persisted storage) is used directly.
     build.onResolve({ filter: /^@vendetta(\/.*)?$/ }, (args) => ({
       path: args.path,
       namespace: "vendetta-global",
@@ -33,8 +15,8 @@ const vendettaGlobalsPlugin = {
     build.onLoad({ filter: /.*/, namespace: "vendetta-global" }, (args) => {
       const expr =
         args.path === "@vendetta"
-          ? "globalThis.vendetta"
-          : `globalThis.vendetta.${args.path.slice("@vendetta/".length).replace(/\//g, ".")}`;
+          ? "vendetta"
+          : `vendetta.${args.path.slice("@vendetta/".length).replace(/\//g, ".")}`;
       return {
         contents: `module.exports = ${expr};`,
         loader: "js",
@@ -55,7 +37,7 @@ const vendettaGlobalsPlugin = {
       namespace: "rn-global",
     }));
     build.onLoad({ filter: /.*/, namespace: "rn-global" }, () => ({
-      contents: "module.exports = globalThis.vendetta.metro.common.ReactNative;",
+      contents: "module.exports = vendetta.metro.common.ReactNative;",
       loader: "js",
     }));
   },
@@ -69,23 +51,19 @@ await esbuild.build({
   outfile: `${outDir}/index.js`,
   bundle: true,
   format: "cjs",
+  minify: true,
   plugins: [vendettaGlobalsPlugin],
   loader: {
     ".ts": "ts",
     ".tsx": "tsx",
   },
+  // Wrap as a single self-contained IIFE expression returning { __esModule, default }
+  // to match Rollup's `format: "iife", exports: "named"` output contract.
+  banner: {
+    js: '(function(){"use strict";var module={exports:{}};var exports=module.exports;',
+  },
   footer: {
-    js: `
-if (module.exports && !module.exports.settings && module.exports.default?.settings) {
-  module.exports.settings = module.exports.default.settings;
-}
-if (module.exports && !module.exports.onLoad && module.exports.default?.onLoad) {
-  module.exports.onLoad = module.exports.default.onLoad;
-}
-if (module.exports && !module.exports.onUnload && module.exports.default?.onUnload) {
-  module.exports.onUnload = module.exports.default.onUnload;
-}
-    `.trim(),
+    js: ';return{__esModule:true,default:module.exports.default||module.exports};})();',
   },
 });
 
@@ -99,7 +77,8 @@ const manifest = JSON.parse(
   await readFile("plugins/ProfileTierPreview/manifest.json", "utf8")
 );
 manifest.version ??= "1.0.0";
+manifest.main = "index.js";
 manifest.hash = hash;
 
-await writeFile(`${outDir}/manifest.json`, `${JSON.stringify(manifest, null, 2)}\n`);
+await writeFile(`${outDir}/manifest.json`, `${JSON.stringify(manifest)}\n`);
 await cp("plugins/ProfileTierPreview/manifest.json", `${outDir}/manifest.raw.json`);
