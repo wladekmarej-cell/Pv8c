@@ -53,6 +53,7 @@ export function initDefaults() {
   if (storage.nitroBadgeTier === undefined) storage.nitroBadgeTier = "opal";
   if (storage.boostBadgeTier === undefined) storage.boostBadgeTier = "level_9";
   if (storage.customBadge === undefined) storage.customBadge = "none";
+  if (storage.customUsername === undefined) storage.customUsername = "";
   if (storage.primaryHex === undefined) storage.primaryHex = BADGE_THEME_HEX.primary;
   if (storage.secondaryHex === undefined) storage.secondaryHex = BADGE_THEME_HEX.secondary;
 }
