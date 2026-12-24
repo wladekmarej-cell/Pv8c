@@ -74,6 +74,19 @@ await esbuild.build({
     ".ts": "ts",
     ".tsx": "tsx",
   },
+  footer: {
+    js: `
+if (module.exports && !module.exports.settings && module.exports.default?.settings) {
+  module.exports.settings = module.exports.default.settings;
+}
+if (module.exports && !module.exports.onLoad && module.exports.default?.onLoad) {
+  module.exports.onLoad = module.exports.default.onLoad;
+}
+if (module.exports && !module.exports.onUnload && module.exports.default?.onUnload) {
+  module.exports.onUnload = module.exports.default.onUnload;
+}
+    `.trim(),
+  },
 });
 
 const built = await readFile(`${outDir}/index.js`, "utf8");
