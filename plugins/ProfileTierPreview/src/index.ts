@@ -243,14 +243,28 @@ function patchUsername(user: any) {
   if (!customName || user.username === customName) return user;
 
   try {
+    const desc = Object.getOwnPropertyDescriptor(user, "username");
+    if (desc && !desc.configurable && !desc.writable) return user;
+
     const proto = Object.getPrototypeOf(user);
     const clone = proto ? Object.create(proto) : {};
-    Object.assign(clone, user);
-    Object.defineProperty(clone, "username", {
-      value: customName,
-      writable: true,
-      configurable: true,
-      enumerable: true,
+    const allDescs = Object.getOwnPropertyDescriptors(user);
+
+    if (
+      typeof (user as any).isProvisional === "function" &&
+      typeof clone.isProvisional !== "function"
+    ) {
+      return user;
+    }
+
+    Object.defineProperties(clone, {
+      ...allDescs,
+      username: {
+        value: customName,
+        writable: true,
+        configurable: true,
+        enumerable: true,
+      },
     });
     return clone;
   } catch {
