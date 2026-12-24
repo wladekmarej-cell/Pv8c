@@ -53,11 +53,8 @@ export function initDefaults() {
   if (storage.nitroBadgeTier === undefined) storage.nitroBadgeTier = "opal";
   if (storage.boostBadgeTier === undefined) storage.boostBadgeTier = "level_9";
   if (storage.customBadge === undefined) storage.customBadge = "none";
-  if (storage.customUsername === undefined) storage.customUsername = "";
   if (storage.primaryHex === undefined) storage.primaryHex = BADGE_THEME_HEX.primary;
   if (storage.secondaryHex === undefined) storage.secondaryHex = BADGE_THEME_HEX.secondary;
-  if (storage.sharedSince === undefined) storage.sharedSince = "2020-01-01T00:00:00.000Z";
-  if (storage.accountCreatedAt === undefined) storage.accountCreatedAt = "2016-05-13T00:00:00.000Z";
 }
 
 export function emitStoreUpdates() {
@@ -67,13 +64,4 @@ export function emitStoreUpdates() {
   try {
     findByStoreName("BadgeDirectoryStore")?.doEmitChanges?.();
   } catch {}
-}
-
-export function rerollSeed() {
-  initDefaults();
-  const year = 2017 + Math.floor(Math.random() * 8);
-  const month = String(1 + Math.floor(Math.random() * 12)).padStart(2, "0");
-  const day = String(1 + Math.floor(Math.random() * 28)).padStart(2, "0");
-  storage.sharedSince = `${year}-${month}-${day}T00:00:00.000Z`;
-  emitStoreUpdates();
 }
