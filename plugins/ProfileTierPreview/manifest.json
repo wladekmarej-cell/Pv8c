@@ -1,6 +1,6 @@
 {
   "name": "ProfileTierPreview",
-  "description": "Configurable profile tier, tenure, and theme color preview patch.",
+  "description": "Local-only Nitro tier, boost badge, and theme color preview on your own profile.",
   "authors": [
     {
       "name": "local-dev",
