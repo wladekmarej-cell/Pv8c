@@ -17,6 +17,18 @@ const BOOST_LVL9 = {
   png: "https://cdn.discordapp.com/badge-icons/ec92202290b48d0879b7413d2dde3bab.png",
 };
 
+const NITRO_TIER_IDS: Record<string, string> = {
+  starter: "premium",
+  bronze: "premium_tenure_1_month_v2",
+  silver: "premium_tenure_3_month_v2",
+  gold: "premium_tenure_6_month_v2",
+  platinum: "premium_tenure_12_month_v2",
+  diamond: "premium_tenure_24_month_v2",
+  emerald: "premium_tenure_36_month_v2",
+  ruby: "premium_tenure_60_month_v2",
+  opal: OPAL_NITRO.id,
+};
+
 const NITRO_TIER_ICONS: Record<string, { svg?: string; png?: string }> = {
   starter: {
     svg: "https://cdn.discordapp.com/assets/content/f61ddf640d11d9bdfaf9de265eb862edf28986b659e545f293b54adf229433af.svg",
@@ -167,45 +179,52 @@ function getTierIcon(badgeId: number, tierKey: string): { svg?: string; png?: st
   return {};
 }
 
+function getNitroBadgePayload(nitroKey: string) {
+  const icons = getTierIcon(1, nitroKey);
+  const uri = icons.png ?? icons.svg;
+  const badgeId = NITRO_TIER_IDS[nitroKey] ?? "premium";
+
+  return {
+    id: badgeId,
+    description: `Nitro (${nitroKey})`,
+    icon: "7294f50817c5fe9fd98631d230ac2e5d",
+    simple_icon_url: icons.svg,
+    simple_icon_raster_url: icons.png ?? icons.svg,
+    ...(uri ? { source: { uri } } : {}),
+    link: "https://discord.com/settings/premium",
+  };
+}
+
 function patchBadges(savedBadges: any): any {
   const nitroKey = String(storage.nitroBadgeTier ?? "opal");
   const boostKey = String(storage.boostBadgeTier ?? "level_9");
   const customKey = String(storage.customBadge ?? "none");
 
   const customIds = new Set(CUSTOM_BADGES.map((b) => b.key));
-  const base = Array.isArray(savedBadges)
-    ? savedBadges
-        .filter((b) => {
-          const id = String(b?.id ?? "");
-          if (id === "premium" || id.startsWith("premium_tenure")) return false;
-          if (id.startsWith("guild_booster")) return false;
-          if (customIds.has(id as any)) return false;
-          return true;
-        })
-        .map((b) => (b && typeof b === "object" ? { ...b } : b))
-    : [];
+  const out: any[] = [];
+  const seenIds = new Set<string>();
+
+  const pushUnique = (badge: any) => {
+    if (!badge || typeof badge !== "object") return;
+    const id = String(badge.id ?? "");
+    if (!id || seenIds.has(id)) return;
+    seenIds.add(id);
+    out.push(badge);
+  };
 
   if (nitroKey !== "none") {
-    const icons = getTierIcon(1, nitroKey);
-    const uri = icons.png ?? icons.svg;
-    base.push({
-      id: nitroKey === "opal" ? OPAL_NITRO.id : "premium",
-      description: "Nitro subscriber",
-      icon: "7294f50817c5fe9fd98631d230ac2e5d",
-      simple_icon_url: icons.svg,
-      ...(uri ? { source: { uri } } : {}),
-      link: "https://discord.com/settings/premium",
-    });
+    pushUnique(getNitroBadgePayload(nitroKey));
   }
 
   if (boostKey !== "none") {
     const icons = getTierIcon(12, boostKey);
     const uri = icons.png ?? icons.svg;
-    base.push({
+    pushUnique({
       id: boostKey === "level_9" ? BOOST_LVL9.id : `guild_booster_${boostKey}`,
       description: "Server boosting",
       icon: BOOST_LVL9.iconHash,
       simple_icon_url: icons.svg,
+      simple_icon_raster_url: icons.png ?? icons.svg,
       ...(uri ? { source: { uri } } : {}),
       link: "https://discord.com/settings/premium",
     });
@@ -214,7 +233,7 @@ function patchBadges(savedBadges: any): any {
   if (customKey !== "none") {
     const customDef = CUSTOM_BADGES.find((b) => b.key === customKey);
     if (customDef && "icon" in customDef) {
-      base.push({
+      pushUnique({
         id: customDef.key,
         description: customDef.description,
         icon: customDef.icon,
@@ -222,7 +241,17 @@ function patchBadges(savedBadges: any): any {
     }
   }
 
-  return base;
+  if (Array.isArray(savedBadges)) {
+    for (const b of savedBadges) {
+      const id = String(b?.id ?? "");
+      if (id === "premium" || id.startsWith("premium_tenure")) continue;
+      if (id.startsWith("guild_booster")) continue;
+      if (customIds.has(id as any)) continue;
+      pushUnique(b && typeof b === "object" ? { ...b } : b);
+    }
+  }
+
+  return out;
 }
 
 function patchProfile(profile: any, targetId?: string) {
@@ -303,6 +332,7 @@ function patchDirectoryBadge(badge: any) {
     const { tiers, obtainedMap } = unlockTiers(badge.tiers, nitroKey, nowIso);
     const tier = tiers.find?.((t: any) => t?.key === nitroKey);
     const icons = getTierIcon(1, nitroKey);
+    const syncedMap = Object.fromEntries(Object.keys(obtainedMap).map((k) => [k, nowIso]));
     return {
       ...badge,
       owned: true,
@@ -310,7 +340,8 @@ function patchDirectoryBadge(badge: any) {
       rarity: tier?.rarity ?? 5,
       current_tier: nitroKey,
       next_tier: null,
-      tier_obtained_at: { ...(badge.tier_obtained_at ?? {}), ...obtainedMap },
+      obtained_at: nowIso,
+      tier_obtained_at: { ...(badge.tier_obtained_at ?? {}), ...syncedMap },
       tiers,
       simple_icon_url: icons.svg ?? tier?.simple_icon_url ?? OPAL_NITRO.svg,
       simple_icon_raster_url: icons.png ?? tier?.simple_icon_raster_url ?? OPAL_NITRO.png,
@@ -323,6 +354,7 @@ function patchDirectoryBadge(badge: any) {
     const { tiers, obtainedMap } = unlockTiers(badge.tiers, boostKey, nowIso);
     const tier = tiers.find?.((t: any) => t?.key === boostKey);
     const icons = getTierIcon(12, boostKey);
+    const syncedMap = Object.fromEntries(Object.keys(obtainedMap).map((k) => [k, nowIso]));
     return {
       ...badge,
       owned: true,
@@ -330,7 +362,8 @@ function patchDirectoryBadge(badge: any) {
       rarity: tier?.rarity ?? 5,
       current_tier: boostKey,
       next_tier: null,
-      tier_obtained_at: { ...(badge.tier_obtained_at ?? {}), ...obtainedMap },
+      obtained_at: nowIso,
+      tier_obtained_at: { ...(badge.tier_obtained_at ?? {}), ...syncedMap },
       tiers,
       simple_icon_url: icons.svg ?? tier?.simple_icon_url ?? BOOST_LVL9.svg,
       simple_icon_raster_url: icons.png ?? tier?.simple_icon_raster_url ?? BOOST_LVL9.png,
@@ -445,12 +478,16 @@ export default {
         const uri = String(
           ret.props?.source?.uri ?? ret.props?.uri ?? ret.props?.complex_icon_static_url ?? ""
         );
+        const label = String(
+          ret.props.accessibilityLabel ?? ret.props.label ?? ret.props.testID ?? ""
+        );
 
         const isNitro =
           id === "premium" ||
           id === OPAL_NITRO.id ||
           id.startsWith("premium_tenure") ||
           /premium|nitro/i.test(id) ||
+          /nitro/i.test(label) ||
           /premium_tenure|6aa7b974e34694c46a1cdfff1778d4f033a6eb4ea1a000bc22d11860d3ed3215|0ea657f714e23f68c889d023035f9ea16ddf59acef5800ab95f041505aa7158d/i.test(
             uri
           );
