@@ -2,56 +2,48 @@ import React from "react";
 import { storage } from "@vendetta/plugin";
 import { useProxy } from "@vendetta/storage";
 import {
-  BADGE_MODES,
-  BOOST_TIERS,
-  EXTRA_BADGES,
-  HYPESQUAD_HOUSES,
-  NITRO_TIERS,
+  BOOST_BADGE_TIERS,
+  CUSTOM_BADGES,
+  NITRO_BADGE_TIERS,
   emitStoreUpdates,
   initDefaults,
+  rerollSeed,
 } from "./constants";
 
 const { Forms, General } = (globalThis as any).vendetta.ui.components;
 const { ScrollView } = General;
 const { FormRow, FormSection, FormSwitchRow, FormRadioRow, FormArrow, TextInput, RNTextInput } = Forms;
 
-type MenuKey = "mode" | "nitro" | "boost" | "house" | "extra" | null;
+type MenuKey = "nitro" | "boost" | "custom" | null;
 
 function renderArrow() {
   const ArrowComp = FormArrow ?? FormRow?.Arrow;
   return typeof ArrowComp === "function" ? <ArrowComp /> : undefined;
 }
 
-function TextField(props: {
+function SafeTextInput(props: {
   label: string;
   placeholder: string;
   value: string;
-  onCommit: (val: string) => void;
+  onChangeText: (v: string) => void;
+  onBlur?: () => void;
+  onSubmitEditing?: () => void;
 }) {
-  const [draft, setDraft] = React.useState(props.value);
-  React.useEffect(() => {
-    setDraft(props.value);
-  }, [props.value]);
-
   const InputComp = TextInput ?? RNTextInput;
-  if (typeof InputComp !== "function") {
-    return <FormRow label={props.label} subLabel={props.value || props.placeholder} />;
+  if (typeof InputComp === "function") {
+    return (
+      <FormSection title={props.label}>
+        <InputComp
+          placeholder={props.placeholder}
+          value={props.value}
+          onChangeText={props.onChangeText}
+          onBlur={props.onBlur}
+          onSubmitEditing={props.onSubmitEditing}
+        />
+      </FormSection>
+    );
   }
-
-  return (
-    <FormSection title={props.label}>
-      <InputComp
-        placeholder={props.placeholder}
-        value={draft}
-        onChangeText={(v: string) => {
-          setDraft(v);
-          props.onCommit(v);
-        }}
-        onBlur={() => props.onCommit(draft)}
-        onSubmitEditing={() => props.onCommit(draft)}
-      />
-    </FormSection>
-  );
+  return <FormRow label={props.label} subLabel={props.value || props.placeholder} />;
 }
 
 export default function Settings() {
@@ -61,120 +53,137 @@ export default function Settings() {
   const [openMenuState, setOpenMenu] = React.useState(null);
   const openMenu = openMenuState as MenuKey;
 
-  const extraList = String(storage.extraBadges ?? "")
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
+  const [usernameDraft, setUsernameDraft] = React.useState(
+    String(storage.customUsername ?? "")
+  );
+  const [dateDraft, setDateDraft] = React.useState(
+    String(storage.sharedSince ?? "2020-01-01").slice(0, 10)
+  );
+  const [createdDraft, setCreatedDraft] = React.useState(
+    String(storage.accountCreatedAt ?? "2016-05-13").slice(0, 10)
+  );
 
-  const toggleExtraBadge = (key: string) => {
-    const next = new Set(extraList);
-    if (next.has(key)) next.delete(key);
-    else next.add(key);
-    storage.extraBadges = [...next].join(", ");
+  const emitTimerRef = React.useRef(null as any);
+  const scheduleEmit = () => {
+    if (emitTimerRef.current) clearTimeout(emitTimerRef.current);
+    emitTimerRef.current = setTimeout(() => emitStoreUpdates(), 350);
+  };
+
+  React.useEffect(() => {
+    return () => {
+      if (emitTimerRef.current) clearTimeout(emitTimerRef.current);
+    };
+  }, []);
+
+  const selectedNitro =
+    NITRO_BADGE_TIERS.find((t) => t.key === storage.nitroBadgeTier)?.label ?? "Opal (72 mo)";
+  const selectedBoost =
+    BOOST_BADGE_TIERS.find((t) => t.key === storage.boostBadgeTier)?.label ?? "Level 9 (24 mo)";
+  const selectedCustom =
+    CUSTOM_BADGES.find((b) => b.key === storage.customBadge)?.label ?? "None";
+
+  const commitUsername = (value?: string) => {
+    storage.customUsername = String(value ?? usernameDraft);
     emitStoreUpdates();
   };
 
-  const labelFor = (list: readonly { key: string; label: string }[], key: unknown, fallback: string) =>
-    list.find((i) => i.key === String(key ?? ""))?.label ?? fallback;
+  const commitDate = (value?: string) => {
+    const trimmed = String(value ?? dateDraft).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+      storage.sharedSince = `${trimmed}T00:00:00.000Z`;
+      emitStoreUpdates();
+    }
+  };
+
+  const commitCreatedDate = (value?: string) => {
+    const trimmed = String(value ?? createdDraft).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+      storage.accountCreatedAt = `${trimmed}T00:00:00.000Z`;
+      emitStoreUpdates();
+    }
+  };
 
   return (
     <ScrollView>
-      <FormSection title="Local Profile Customizer">
+      <FormSection title="Profile Tier Preview">
         <FormSwitchRow
-          label="Enable spoofing"
+          label="Enable preview"
           value={!!storage.enabled}
           onValueChange={(v: boolean) => {
             storage.enabled = v;
             emitStoreUpdates();
           }}
         />
-        <FormRow
-          label="Badge visibility mode"
-          subLabel={labelFor(BADGE_MODES, storage.badgeMode, "Keep real")}
-          trailing={renderArrow()}
-          onPress={() => setOpenMenu((openMenu === "mode" ? null : "mode") as any)}
-        />
-        {openMenu === "mode" &&
-          BADGE_MODES.map((m) => (
-            <FormRadioRow
-              key={m.key}
-              label={m.label}
-              selected={storage.badgeMode === m.key}
-              onPress={() => {
-                storage.badgeMode = m.key;
-                setOpenMenu(null as any);
-                emitStoreUpdates();
-              }}
-            />
-          ))}
       </FormSection>
 
-      <TextField
-        label="Copy from @username or userId (cached)"
-        placeholder="e.g. @username or 123456789"
-        value={String(storage.copyFromHandle ?? "")}
-        onCommit={(v) => {
-          storage.copyFromHandle = v;
-          emitStoreUpdates();
-        }}
-      />
-
-      <TextField
-        label="Custom username"
-        placeholder="Leave blank to keep real"
-        value={String(storage.customUsername ?? "")}
-        onCommit={(v) => {
-          storage.customUsername = v.replace(/^@+/, "");
-          emitStoreUpdates();
-        }}
-      />
-
-      <TextField
-        label="Custom display name"
-        placeholder="Leave blank to keep real"
-        value={String(storage.customDisplayName ?? "")}
-        onCommit={(v) => {
-          storage.customDisplayName = v;
-          emitStoreUpdates();
-        }}
-      />
-
-      <TextField
-        label="Custom bio"
-        placeholder="Leave blank to keep real"
-        value={String(storage.customBio ?? "")}
-        onCommit={(v) => {
-          storage.customBio = v;
-          emitStoreUpdates();
-        }}
-      />
-
-      <TextField
-        label="Join date (YYYY-MM-DD)"
-        placeholder="e.g. 2017-01-01"
-        value={String(storage.customCreatedAt ?? "")}
-        onCommit={(v) => {
-          storage.customCreatedAt = v.trim();
-          emitStoreUpdates();
-        }}
-      />
-
-      <FormSection title="Badges & Tiers">
+      <FormSection title="Username & Dates">
+        <SafeTextInput
+          label="Custom username (leave empty for real)"
+          placeholder="Your display username"
+          value={usernameDraft}
+          onChangeText={(v: string) => {
+            setUsernameDraft(v);
+            storage.customUsername = v;
+            scheduleEmit();
+          }}
+          onBlur={() => commitUsername()}
+          onSubmitEditing={() => commitUsername()}
+        />
+        <SafeTextInput
+          label="Account creation date (YYYY-MM-DD)"
+          placeholder="2016-05-13"
+          value={createdDraft}
+          onChangeText={(v: string) => {
+            setCreatedDraft(v);
+            const trimmed = v.trim();
+            if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+              storage.accountCreatedAt = `${trimmed}T00:00:00.000Z`;
+              scheduleEmit();
+            }
+          }}
+          onBlur={() => commitCreatedDate()}
+          onSubmitEditing={() => commitCreatedDate()}
+        />
+        <SafeTextInput
+          label="Badge date (YYYY-MM-DD)"
+          placeholder="2020-01-01"
+          value={dateDraft}
+          onChangeText={(v: string) => {
+            setDateDraft(v);
+            const trimmed = v.trim();
+            if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+              storage.sharedSince = `${trimmed}T00:00:00.000Z`;
+              scheduleEmit();
+            }
+          }}
+          onBlur={() => commitDate()}
+          onSubmitEditing={() => commitDate()}
+        />
         <FormRow
-          label="Nitro badge tier"
-          subLabel={labelFor(NITRO_TIERS, storage.nitroBadgeTier, "Auto / Don't spoof")}
+          label={`Reroll badge date (${dateDraft})`}
+          onPress={() => {
+            rerollSeed();
+            setDateDraft(String(storage.sharedSince ?? "2020-01-01").slice(0, 10));
+          }}
+        />
+      </FormSection>
+
+      <FormSection title="Badges">
+        <FormRow
+          label="Nitro Badge"
+          subLabel={selectedNitro}
           trailing={renderArrow()}
           onPress={() => setOpenMenu((openMenu === "nitro" ? null : "nitro") as any)}
         />
         {openMenu === "nitro" &&
-          NITRO_TIERS.map((t) => (
+          NITRO_BADGE_TIERS.map((tier) => (
             <FormRadioRow
-              key={t.key}
-              label={t.label}
-              selected={storage.nitroBadgeTier === t.key}
+              key={tier.key}
+              label={tier.label}
+              selected={storage.nitroBadgeTier === tier.key}
               onPress={() => {
-                storage.nitroBadgeTier = t.key;
-                storage.nitroTier = t.key === "keep" ? "keep" : "2";
+                storage.nitroBadgeTier = tier.key;
+                storage.nitroTier = tier.key === "none" ? "none" : "nitro";
                 setOpenMenu(null as any);
                 emitStoreUpdates();
               }}
@@ -182,19 +191,20 @@ export default function Settings() {
           ))}
 
         <FormRow
-          label="Server Boost tier"
-          subLabel={labelFor(BOOST_TIERS, storage.boostBadgeTier, "Auto / Don't spoof")}
+          label="Boosting Badge"
+          subLabel={selectedBoost}
           trailing={renderArrow()}
           onPress={() => setOpenMenu((openMenu === "boost" ? null : "boost") as any)}
         />
         {openMenu === "boost" &&
-          BOOST_TIERS.map((t) => (
+          BOOST_BADGE_TIERS.map((tier) => (
             <FormRadioRow
-              key={t.key}
-              label={t.label}
-              selected={storage.boostBadgeTier === t.key}
+              key={tier.key}
+              label={tier.label}
+              selected={storage.boostBadgeTier === tier.key}
               onPress={() => {
-                storage.boostBadgeTier = t.key;
+                storage.boostBadgeTier = tier.key;
+                storage.includeBoostMax = tier.key !== "none";
                 setOpenMenu(null as any);
                 emitStoreUpdates();
               }}
@@ -202,38 +212,22 @@ export default function Settings() {
           ))}
 
         <FormRow
-          label="HypeSquad house"
-          subLabel={labelFor(HYPESQUAD_HOUSES, storage.hypesquadHouse, "None")}
+          label="Custom Badge"
+          subLabel={selectedCustom}
           trailing={renderArrow()}
-          onPress={() => setOpenMenu((openMenu === "house" ? null : "house") as any)}
+          onPress={() => setOpenMenu((openMenu === "custom" ? null : "custom") as any)}
         />
-        {openMenu === "house" &&
-          HYPESQUAD_HOUSES.map((h) => (
+        {openMenu === "custom" &&
+          CUSTOM_BADGES.map((badge) => (
             <FormRadioRow
-              key={h.key}
-              label={h.label}
-              selected={storage.hypesquadHouse === h.key}
+              key={badge.key}
+              label={badge.label}
+              selected={storage.customBadge === badge.key}
               onPress={() => {
-                storage.hypesquadHouse = h.key;
+                storage.customBadge = badge.key;
                 setOpenMenu(null as any);
                 emitStoreUpdates();
               }}
-            />
-          ))}
-
-        <FormRow
-          label="Extra badges"
-          subLabel={extraList.length ? extraList.join(", ") : "None"}
-          trailing={renderArrow()}
-          onPress={() => setOpenMenu((openMenu === "extra" ? null : "extra") as any)}
-        />
-        {openMenu === "extra" &&
-          EXTRA_BADGES.map((b) => (
-            <FormRadioRow
-              key={b.key}
-              label={b.label}
-              selected={extraList.includes(b.key)}
-              onPress={() => toggleExtraBadge(b.key)}
             />
           ))}
       </FormSection>
