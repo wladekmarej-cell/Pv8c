@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React from "react";
 import { storage } from "@vendetta/plugin";
 import { useProxy } from "@vendetta/storage";
 import {
