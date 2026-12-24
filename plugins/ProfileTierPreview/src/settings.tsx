@@ -1,7 +1,6 @@
 import React from "react";
 import { storage } from "@vendetta/plugin";
 import { useProxy } from "@vendetta/storage";
-import * as UIComponents from "@vendetta/ui/components";
 import {
   TIER_KEYS,
   emitStoreUpdates,
@@ -10,7 +9,7 @@ import {
   type NitroTierKey,
 } from "./constants";
 
-const { Forms, General } = UIComponents as any;
+const { Forms, General } = (globalThis as any).vendetta.ui.components;
 const { ScrollView } = General;
 const { FormRow, FormSection, FormSwitchRow, FormRadioRow } = Forms;
 
