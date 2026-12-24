@@ -1,30 +1,25 @@
-import React from "react";
-import { ScrollView, View } from "react-native";
-import { Forms } from "@vendetta/ui/components";
+import { Forms, General } from "@vendetta/ui/components";
+import { storage } from "@vendetta/plugin";
 import { useProxy } from "@vendetta/storage";
-import {
-  storage,
-  TIER_KEYS,
-  BADGE_THEME_HEX,
-  rerollSeed,
-  type NitroTierKey,
-} from "./index";
+import { TIER_KEYS, BADGE_THEME_HEX, rerollSeed, type NitroTierKey } from "./index";
 
+const { ScrollView } = General;
 const { FormSection, FormRadioRow, FormSwitchRow, FormInput, FormText } = Forms;
 
-export default function Settings() {
+export default () => {
   useProxy(storage);
 
   const tierKey: NitroTierKey = TIER_KEYS.includes(storage.tier as NitroTierKey)
     ? (storage.tier as NitroTierKey)
     : "diamond";
+
   const activeHex =
     typeof storage.customHex === "string" && /^#[0-9a-fA-F]{6}$/.test(storage.customHex.trim())
       ? storage.customHex.trim().toUpperCase()
       : BADGE_THEME_HEX[tierKey];
 
   return (
-    <ScrollView style={{ flex: 1, padding: 12 }}>
+    <ScrollView>
       <FormSection title="Nitro Tier">
         {TIER_KEYS.map((tier) => (
           <FormRadioRow
@@ -39,21 +34,28 @@ export default function Settings() {
         ))}
       </FormSection>
 
-      <FormSection title="Theme & Boost">
+      <FormSection title="Badges & Theme">
+        <FormSwitchRow
+          label="Show Nitro Badge on Profile"
+          value={storage.showNitroBadge ?? true}
+          onValueChange={(v: boolean) => {
+            storage.showNitroBadge = v;
+          }}
+        />
+        <FormSwitchRow
+          label="Include Server Boost Level 9 Max"
+          subLabel="Adds boost badge & tenure alongside Nitro"
+          value={Boolean(storage.includeBoostMax)}
+          onValueChange={(v: boolean) => {
+            storage.includeBoostMax = v;
+          }}
+        />
         <FormInput
           label="Custom Primary Hex (optional)"
           placeholder={BADGE_THEME_HEX[tierKey]}
           value={storage.customHex ?? ""}
           onChange={(v: string) => {
             storage.customHex = v;
-          }}
-        />
-        <FormSwitchRow
-          label="Include Server Boost Level 9 Max"
-          subLabel="Shows boost tenure alongside Nitro when eligible"
-          value={Boolean(storage.includeBoostMax)}
-          onValueChange={(v: boolean) => {
-            storage.includeBoostMax = v;
           }}
         />
       </FormSection>
@@ -73,10 +75,8 @@ export default function Settings() {
           selected={false}
           onPress={rerollSeed}
         />
-        <View style={{ paddingHorizontal: 16, paddingVertical: 8 }}>
-          <FormText>Active color: {activeHex}</FormText>
-        </View>
+        <FormText>Active color: {activeHex}</FormText>
       </FormSection>
     </ScrollView>
   );
-}
+};
