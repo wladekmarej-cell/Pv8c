@@ -27,6 +27,7 @@ type SavedProfile = {
 };
 
 let unpatches: (() => void)[] = [];
+let patchingUser = false;
 const originals = new WeakMap<object, SavedProfile>();
 const touchedProfiles = new Set<object>();
 
@@ -151,7 +152,13 @@ function patchProfile(profile: any, targetId?: string) {
   if (!profile || typeof profile !== "object") return profile;
 
   const UserStore = findByStoreName("UserStore");
-  const currentUserId = UserStore?.getCurrentUser?.()?.id;
+  let currentUserId: string | undefined;
+  try {
+    patchingUser = true;
+    currentUserId = UserStore?.getCurrentUser?.()?.id;
+  } finally {
+    patchingUser = false;
+  }
   if (!currentUserId) return profile;
   if (targetId && targetId !== currentUserId) return profile;
 
@@ -226,11 +233,38 @@ function patchDirectoryBadge(badge: any) {
   return badge;
 }
 
+function patchUsername(user: any) {
+  if (!user || typeof user !== "object" || storage.enabled === false) return user;
+  if (patchingUser) return user;
+
+  const customName = String(storage.customUsername ?? "").trim().replace(/^@+/, "");
+  if (!customName) return user;
+
+  const UserStore = findByStoreName("UserStore");
+  let currentId: string | undefined;
+  try {
+    patchingUser = true;
+    currentId = UserStore?.getCurrentUser?.()?.id;
+  } finally {
+    patchingUser = false;
+  }
+  if (currentId && user.id !== currentId) return user;
+
+  try {
+    const proto = Object.getPrototypeOf(user);
+    const clone = proto ? Object.create(proto) : {};
+    return Object.assign(clone, user, { username: customName });
+  } catch {
+    return user;
+  }
+}
+
 export default {
   onLoad: () => {
     initDefaults();
     const UserProfileStore = findByStoreName("UserProfileStore");
     const BadgeDirectoryStore = findByStoreName("BadgeDirectoryStore");
+    const UserStore = findByStoreName("UserStore");
 
     if (UserProfileStore?.getUserProfile) {
       unpatches.push(
@@ -255,6 +289,12 @@ export default {
           Array.isArray(res) ? res.map(patchDirectoryBadge) : res
         )
       );
+    }
+    if (UserStore?.getCurrentUser) {
+      unpatches.push(after("getCurrentUser", UserStore, (_args, res) => patchUsername(res)));
+    }
+    if (UserStore?.getUser) {
+      unpatches.push(after("getUser", UserStore, (_args, res) => patchUsername(res)));
     }
 
     const bunnyJsx = ((globalThis as any).bunny ?? (window as any)?.bunny)?.api?.react?.jsx;
@@ -288,6 +328,7 @@ export default {
       } catch {}
     }
     unpatches = [];
+    patchingUser = false;
     for (const prof of touchedProfiles) {
       restoreProfile(prof as Record<string, any>);
     }
