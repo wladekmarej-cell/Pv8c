@@ -18,9 +18,9 @@ export default function Settings() {
   useProxy(storage);
   initDefaults();
 
-  const [openMenu, setOpenMenu] = useState<"nitro" | "boost" | "custom" | null>(
-    null
-  );
+  const [openMenu, setOpenMenu] = React.useState<
+  "nitro" | "boost" | "custom" | null
+>(null);
 
   const selectedNitro =
     NITRO_BADGE_TIERS.find((t) => t.key === storage.nitroBadgeTier)?.label ??
