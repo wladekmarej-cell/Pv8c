@@ -1,9 +1,11 @@
 import * as esbuild from "esbuild";
-import { cp, mkdir, readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 
 const vendettaGlobalsPlugin = {
   name: "vendetta-globals",
   setup(build) {
+    // @vendetta/plugin does not exist on this Revenge build, so shim it using vendetta.plugins + vendetta.storage
     build.onResolve({ filter: /^@vendetta\/plugin$/ }, () => ({
       path: "plugin-shim",
       namespace: "vendetta-plugin-shim",
@@ -80,4 +82,12 @@ if (/require\(["']@vendetta/.test(built)) {
   throw new Error("Bundle still contains dynamic require(@vendetta/*)");
 }
 
-await cp("plugins/ProfileTierPreview/manifest.json", `${outDir}/manifest.json`);
+const hash = createHash("sha256").update(built).digest("hex");
+const manifest = JSON.parse(
+  await readFile("plugins/ProfileTierPreview/manifest.json", "utf8")
+);
+manifest.version ??= "1.0.0";
+manifest.hash = hash;
+
+await writeFile(`${outDir}/manifest.json`, `${JSON.stringify(manifest, null, 2)}\n`);
+await cp("plugins/ProfileTierPreview/manifest.json", `${outDir}/manifest.raw.json`);
