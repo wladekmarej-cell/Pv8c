@@ -68,8 +68,7 @@ await esbuild.build({
   entryPoints: ["plugins/ProfileTierPreview/src/index.ts"],
   outfile: `${outDir}/index.js`,
   bundle: true,
-  format: "iife",
-  globalName: "ProfileTierPreview",
+  format: "cjs",
   plugins: [vendettaGlobalsPlugin],
   loader: {
     ".ts": "ts",
