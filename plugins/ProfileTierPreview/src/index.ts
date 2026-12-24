@@ -1,18 +1,8 @@
 import { findByStoreName } from "@vendetta/metro";
 import { after } from "@vendetta/patcher";
 import { storage } from "@vendetta/plugin";
-import {
-  BADGE_THEME_HEX,
-  TIER_KEYS,
-  emitStoreUpdates,
-  initDefaults,
-  rerollSeed,
-  type NitroTierKey,
-} from "./constants";
+import { emitStoreUpdates, initDefaults } from "./constants";
 import Settings from "./settings";
-
-const UserStore = findByStoreName("UserStore");
-const UserProfileStore = findByStoreName("UserProfileStore");
 
 let unpatches: (() => void)[] = [];
 
@@ -31,32 +21,35 @@ function buildState() {
   };
 }
 
-function patchObjectInPlace(target: Record<string, any>, patch: Record<string, any>) {
-  Object.assign(target, patch);
-  return target;
-}
-
 function patchProfile(profile: any, targetId?: string) {
   if (!profile || storage.enabled === false) return profile;
 
+  const UserStore = findByStoreName("UserStore");
   const currentUserId = UserStore?.getCurrentUser?.()?.id;
   if (!currentUserId) return profile;
   if (targetId && targetId !== currentUserId) return profile;
 
   const state = buildState();
-  patchObjectInPlace(profile, {
-    premiumType: storage.nitroTier === "none" ? 0 : storage.nitroTier === "basic" ? 1 : 2,
-    premiumSince: state.sharedSince,
+  const patch = {
+    premiumType:
+      storage.nitroTier === "none" ? 0 : storage.nitroTier === "basic" ? 1 : 2,
+    premiumSince: storage.nitroTier === "none" ? null : state.sharedSince,
     premiumGuildSince: storage.includeBoostMax ? state.sharedSince : null,
     accentColor: state.colorInt,
     themeColors: [state.colorInt, state.secondaryInt],
-  });
-  return profile;
+  };
+
+  try {
+    return Object.assign(profile, patch);
+  } catch {
+    return { ...profile, ...patch };
+  }
 }
 
-const plugin = {
+export default {
   onLoad: () => {
     initDefaults();
+    const UserProfileStore = findByStoreName("UserProfileStore");
 
     if (UserProfileStore?.getUserProfile) {
       unpatches.push(
@@ -91,11 +84,3 @@ const plugin = {
 
   settings: Settings,
 };
-
-export { TIER_KEYS, BADGE_THEME_HEX, rerollSeed, emitStoreUpdates };
-export type { NitroTierKey };
-
-export const onLoad = plugin.onLoad;
-export const onUnload = plugin.onUnload;
-export const settings = plugin.settings;
-export default plugin;
