@@ -1,11 +1,10 @@
-import { storage as pluginStorage } from "@vendetta/plugin";
+import { storage } from "@vendetta/plugin";
+import { findByName, findByProps, findStore } from "@vendetta/metro";
 import { FluxDispatcher } from "@vendetta/metro/common";
-import { findByProps, findStore } from "@vendetta/metro";
 import { after } from "@vendetta/patcher";
 import Settings from "./settings";
 
-export const storage = pluginStorage;
-
+const bunnyJsx = (window as any).bunny?.api?.react?.jsx;
 const MS_PER_DAY = 86_400_000;
 const DAYS_PER_MONTH = 30.4375;
 
@@ -22,9 +21,6 @@ export type NitroTierKey = keyof typeof BADGE_THEME_HEX;
 export const TIER_KEYS = Object.keys(BADGE_THEME_HEX) as NitroTierKey[];
 
 const NITRO_TIERS = [
-  { key: "starter", minMonths: 0 },
-  { key: "bronze", minMonths: 1 },
-  { key: "silver", minMonths: 3 },
   { key: "gold", minMonths: 6 },
   { key: "platinum", minMonths: 12 },
   { key: "diamond", minMonths: 24 },
@@ -33,11 +29,11 @@ const NITRO_TIERS = [
   { key: "opal", minMonths: 72 },
 ] as const;
 
-storage.tier ??= "diamond";
-storage.customHex ??= "";
-storage.includeBoostMax ??= false;
-storage.autoDates ??= true;
-storage.seed ??= Math.random();
+// Clean Discord CDN badge icons (no third-party API calls)
+const BADGE_ICONS = {
+  nitro: "https://cdn.discordapp.com/badge-icons/2ba85e8026a8614b640c2837bcdfe21b.png",
+  boost: "https://cdn.discordapp.com/badge-icons/ec92202290b48d0879b7413d2dde3bab.png",
+};
 
 function addMonths(base: Date, months: number): Date {
   const d = new Date(base.getTime());
@@ -121,6 +117,7 @@ function buildState(now = new Date()) {
   const secondaryHex = shadeHex(hex, 0.55);
 
   return {
+    tierKey,
     sharedSince,
     createdDate: new Date(createdMs),
     hex,
@@ -129,63 +126,133 @@ function buildState(now = new Date()) {
   };
 }
 
-export const onLoad = () => {
-  const unpatches: Array<() => void> = [];
-  const { UserStore, UserProfileStore } = getStores();
-  const currentUserId = UserStore?.getCurrentUser?.()?.id;
+let unpatches: Array<() => void> = [];
 
-  console.log("[ProfileTierPreview] stores:", {
-    hasUserStore: Boolean(UserStore?.getCurrentUser),
-    hasUserProfileStore: Boolean(UserProfileStore?.getUserProfile),
-    currentUserId,
-  });
+export default {
+  onLoad: () => {
+    storage.tier ??= "diamond";
+    storage.customHex ??= "";
+    storage.showNitroBadge ??= true;
+    storage.includeBoostMax ??= false;
+    storage.autoDates ??= true;
+    storage.seed ??= Math.random();
 
-  if (UserStore?.getCurrentUser) {
-    unpatches.push(
-      after("getCurrentUser", UserStore, (_args: unknown[], user: any) => {
-        if (!user || (currentUserId && user.id !== currentUserId)) return user;
-        const state = buildState();
-        patchObjectInPlace(user as Record<string, unknown>, {
-          premiumType: 2,
-          accentColor: state.colorInt,
-          bannerColor: state.hex,
-          createdAt: state.createdDate,
-        });
-        return user;
-      })
-    );
-  }
+    const { UserStore, UserProfileStore } = getStores();
+    const currentUserId = UserStore?.getCurrentUser?.()?.id;
+    const badgeProps: Record<string, { id: string; source: { uri: string }; label: string }> = {};
 
-  if (UserProfileStore?.getUserProfile) {
-    unpatches.push(
-      after("getUserProfile", UserProfileStore, (_args: unknown[], profile: any) => {
-        const targetId = _args?.[0];
-        if (!profile || (currentUserId && targetId && targetId !== currentUserId)) return profile;
-        const state = buildState();
-        patchObjectInPlace(profile as Record<string, unknown>, {
-          premiumType: 2,
-          premiumSince: state.sharedSince,
-          premiumGuildSince: storage.includeBoostMax ? state.sharedSince : null,
-          accentColor: state.colorInt,
-          themeColors: [state.colorInt, state.secondaryInt],
-        });
-        return profile;
-      })
-    );
-  }
+    // 1. Patch JSX badge rendering (exact pattern from working plugin)
+    if (bunnyJsx?.onJsxCreate) {
+      bunnyJsx.onJsxCreate("ProfileBadge", (_component: any, ret: any) => {
+        if (ret?.props?.id?.startsWith("ptp-")) {
+          const cached = badgeProps[ret.props.id];
+          if (cached) {
+            ret.props.source = cached.source;
+            ret.props.label = cached.label;
+            ret.props.id = cached.id;
+          }
+        }
+      });
 
-  try {
-    emitStoreUpdates();
-    FluxDispatcher?.dispatch?.({ type: "CONNECTION_OPEN_SUPPLEMENTAL" });
-  } catch {}
+      bunnyJsx.onJsxCreate("RenderBadge", (_component: any, ret: any) => {
+        if (ret?.props?.id?.startsWith("ptp-")) {
+          const cached = badgeProps[ret.props.id];
+          if (cached) {
+            Object.assign(ret.props, cached);
+          }
+        }
+      });
+    }
 
-  return () => {
+    // 2. Patch useBadges directly so badges appear on your profile with no network requests
+    const badgeModule = findByName?.("useBadges", false);
+    if (badgeModule) {
+      unpatches.push(
+        after("default", badgeModule, ([user]: unknown[], result: any) => {
+          const targetId = (user as any)?.userId;
+          if (!result || !currentUserId || targetId !== currentUserId) return result;
+
+          const state = buildState();
+          const tierLabel = state.tierKey.charAt(0).toUpperCase() + state.tierKey.slice(1);
+
+          if (storage.showNitroBadge) {
+            const id = "ptp-nitro";
+            badgeProps[id] = {
+              id,
+              source: { uri: BADGE_ICONS.nitro },
+              label: `Nitro ${tierLabel} (since ${state.sharedSince.toISOString().slice(0, 10)})`,
+            };
+            if (!result.some((b: any) => b?.id === id)) {
+              result.push({ id, description: badgeProps[id].label, icon: "dummy" });
+            }
+          }
+
+          if (storage.includeBoostMax) {
+            const id = "ptp-boost";
+            badgeProps[id] = {
+              id,
+              source: { uri: BADGE_ICONS.boost },
+              label: `Server Boosting since ${state.sharedSince.toISOString().slice(0, 10)}`,
+            };
+            if (!result.some((b: any) => b?.id === id)) {
+              result.push({ id, description: badgeProps[id].label, icon: "dummy" });
+            }
+          }
+
+          return result;
+        })
+      );
+    }
+
+    // 3. Patch UserStore / UserProfileStore for theme colors & dates
+    if (UserStore?.getCurrentUser) {
+      unpatches.push(
+        after("getCurrentUser", UserStore, (_args: unknown[], user: any) => {
+          if (!user || (currentUserId && user.id !== currentUserId)) return user;
+          const state = buildState();
+          patchObjectInPlace(user as Record<string, unknown>, {
+            premiumType: 2,
+            accentColor: state.colorInt,
+            bannerColor: state.hex,
+            createdAt: state.createdDate,
+          });
+          return user;
+        })
+      );
+    }
+
+    if (UserProfileStore?.getUserProfile) {
+      unpatches.push(
+        after("getUserProfile", UserProfileStore, (_args: unknown[], profile: any) => {
+          const targetId = _args?.[0];
+          if (!profile || (currentUserId && targetId && targetId !== currentUserId)) return profile;
+          const state = buildState();
+          patchObjectInPlace(profile as Record<string, unknown>, {
+            premiumType: 2,
+            premiumSince: state.sharedSince,
+            premiumGuildSince: storage.includeBoostMax ? state.sharedSince : null,
+            accentColor: state.colorInt,
+            themeColors: [state.colorInt, state.secondaryInt],
+          });
+          return profile;
+        })
+      );
+    }
+
+    try {
+      emitStoreUpdates();
+      FluxDispatcher?.dispatch?.({ type: "CONNECTION_OPEN_SUPPLEMENTAL" });
+    } catch {}
+  },
+
+  onUnload: () => {
     for (const stop of unpatches) {
       try {
         stop();
       } catch {}
     }
-  };
-};
+    unpatches = [];
+  },
 
-export const settings = Settings;
+  settings: Settings,
+};
