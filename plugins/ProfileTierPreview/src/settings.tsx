@@ -11,8 +11,8 @@ import {
 } from "./constants";
 
 const { Forms, General } = (globalThis as any).vendetta.ui.components;
-const { ScrollView } = General;
-const { FormRow, FormSection, FormSwitchRow, FormRadioRow, FormArrow, TextInput, RNTextInput } = Forms;
+const { ScrollView, View, Text, TextInput: RNTextInput } = General;
+const { FormRow, FormSection, FormSwitchRow, FormRadioRow, FormArrow } = Forms;
 
 type MenuKey = "nitro" | "boost" | "custom" | null;
 
@@ -21,7 +21,7 @@ function renderArrow() {
   return typeof ArrowComp === "function" ? <ArrowComp /> : undefined;
 }
 
-function SafeTextInput(props: {
+function PlainField(props: {
   label: string;
   placeholder: string;
   value: string;
@@ -29,21 +29,27 @@ function SafeTextInput(props: {
   onBlur?: () => void;
   onSubmitEditing?: () => void;
 }) {
-  const InputComp = TextInput ?? RNTextInput;
-  if (typeof InputComp === "function") {
-    return (
-      <FormSection title={props.label}>
-        <InputComp
-          placeholder={props.placeholder}
-          value={props.value}
-          onChangeText={props.onChangeText}
-          onBlur={props.onBlur}
-          onSubmitEditing={props.onSubmitEditing}
-        />
-      </FormSection>
-    );
-  }
-  return <FormRow label={props.label} subLabel={props.value || props.placeholder} />;
+  return (
+    <View style={{ paddingHorizontal: 16, paddingVertical: 10 }}>
+      <Text style={{ fontSize: 12, opacity: 0.75, marginBottom: 6 }}>
+        {props.label}
+      </Text>
+      <RNTextInput
+        placeholder={props.placeholder}
+        value={props.value}
+        onChangeText={props.onChangeText}
+        onBlur={props.onBlur}
+        onSubmitEditing={props.onSubmitEditing}
+        style={{
+          paddingHorizontal: 12,
+          paddingVertical: 8,
+          borderRadius: 8,
+          borderWidth: 1,
+          borderColor: "rgba(128, 128, 128, 0.35)",
+        }}
+      />
+    </View>
+  );
 }
 
 export default function Settings() {
@@ -117,7 +123,7 @@ export default function Settings() {
       </FormSection>
 
       <FormSection title="Username & Dates">
-        <SafeTextInput
+        <PlainField
           label="Custom username (leave empty for real)"
           placeholder="Your display username"
           value={usernameDraft}
@@ -129,7 +135,7 @@ export default function Settings() {
           onBlur={() => commitUsername()}
           onSubmitEditing={() => commitUsername()}
         />
-        <SafeTextInput
+        <PlainField
           label="Account creation date (YYYY-MM-DD)"
           placeholder="2016-05-13"
           value={createdDraft}
@@ -144,7 +150,7 @@ export default function Settings() {
           onBlur={() => commitCreatedDate()}
           onSubmitEditing={() => commitCreatedDate()}
         />
-        <SafeTextInput
+        <PlainField
           label="Badge date (YYYY-MM-DD)"
           placeholder="2020-01-01"
           value={dateDraft}
