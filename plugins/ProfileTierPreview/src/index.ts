@@ -105,6 +105,11 @@ let patchingUser = false;
 const originals = new WeakMap<object, SavedProfile>();
 const touchedProfiles = new Set<object>();
 
+function isRasterUri(url: unknown): url is string {
+  if (typeof url !== "string") return false;
+  return /\.(png|jpe?g|webp)(\?|$)/i.test(url) || /\/badge-icons\//i.test(url);
+}
+
 function hexToInt(hex: unknown, fallback: number): number {
   const clean = String(hex ?? "").replace(/^#/, "");
   const parsed = Number.parseInt(clean, 16);
@@ -157,40 +162,37 @@ function buildState() {
 }
 
 function getTierIcon(badgeId: number, tierKey: string): { svg?: string; png?: string } {
-  if (badgeId === 1) {
-    const preset = NITRO_TIER_ICONS[tierKey];
-    if (preset?.png || preset?.svg) return preset;
-  }
-  if (badgeId === 12) {
-    const preset = BOOST_TIER_ICONS[tierKey];
-    if (preset?.png || preset?.svg) return preset;
-  }
+  const preset =
+    badgeId === 1 ? NITRO_TIER_ICONS[tierKey] : badgeId === 12 ? BOOST_TIER_ICONS[tierKey] : undefined;
+  let png = isRasterUri(preset?.png) ? preset.png : undefined;
+  const svg = preset?.svg;
+
   try {
     const bds = findByStoreName("BadgeDirectoryStore");
     const entry = bds?.getBadgeById?.(badgeId);
     const tier = entry?.tiers?.find?.((t: any) => t?.key === tierKey);
-    if (tier) {
-      return {
-        svg: tier.simple_icon_url,
-        png: tier.simple_icon_raster_url,
-      };
+    if (!png && isRasterUri(tier?.simple_icon_raster_url)) {
+      png = tier.simple_icon_raster_url;
     }
+    return {
+      svg: svg ?? tier?.simple_icon_url,
+      png,
+    };
   } catch {}
-  return {};
+
+  return { svg, png };
 }
 
 function getNitroBadgePayload(nitroKey: string) {
   const icons = getTierIcon(1, nitroKey);
-  const uri = icons.png ?? icons.svg;
   const badgeId = NITRO_TIER_IDS[nitroKey] ?? "premium";
 
   return {
     id: badgeId,
     description: `Nitro (${nitroKey})`,
     icon: "7294f50817c5fe9fd98631d230ac2e5d",
-    simple_icon_url: icons.svg,
-    simple_icon_raster_url: icons.png ?? icons.svg,
-    ...(uri ? { source: { uri } } : {}),
+    ...(icons.svg ? { simple_icon_url: icons.svg } : {}),
+    ...(icons.png ? { simple_icon_raster_url: icons.png, source: { uri: icons.png } } : {}),
     link: "https://discord.com/settings/premium",
   };
 }
@@ -218,14 +220,12 @@ function patchBadges(savedBadges: any): any {
 
   if (boostKey !== "none") {
     const icons = getTierIcon(12, boostKey);
-    const uri = icons.png ?? icons.svg;
     pushUnique({
       id: boostKey === "level_9" ? BOOST_LVL9.id : `guild_booster_${boostKey}`,
       description: "Server boosting",
       icon: BOOST_LVL9.iconHash,
-      simple_icon_url: icons.svg,
-      simple_icon_raster_url: icons.png ?? icons.svg,
-      ...(uri ? { source: { uri } } : {}),
+      ...(icons.svg ? { simple_icon_url: icons.svg } : {}),
+      ...(icons.png ? { simple_icon_raster_url: icons.png, source: { uri: icons.png } } : {}),
       link: "https://discord.com/settings/premium",
     });
   }
@@ -344,8 +344,8 @@ function patchDirectoryBadge(badge: any) {
       tier_obtained_at: { ...(badge.tier_obtained_at ?? {}), ...syncedMap },
       tiers,
       simple_icon_url: icons.svg ?? tier?.simple_icon_url ?? OPAL_NITRO.svg,
-      simple_icon_raster_url: icons.png ?? tier?.simple_icon_raster_url ?? OPAL_NITRO.png,
-      complex_icon_static_url: icons.png ?? icons.svg ?? badge.complex_icon_static_url,
+      simple_icon_raster_url: icons.png ?? tier?.simple_icon_raster_url ?? badge.simple_icon_raster_url,
+      complex_icon_static_url: icons.png ?? badge.complex_icon_static_url,
     };
   }
 
@@ -366,8 +366,8 @@ function patchDirectoryBadge(badge: any) {
       tier_obtained_at: { ...(badge.tier_obtained_at ?? {}), ...syncedMap },
       tiers,
       simple_icon_url: icons.svg ?? tier?.simple_icon_url ?? BOOST_LVL9.svg,
-      simple_icon_raster_url: icons.png ?? tier?.simple_icon_raster_url ?? BOOST_LVL9.png,
-      complex_icon_static_url: icons.png ?? icons.svg ?? badge.complex_icon_static_url,
+      simple_icon_raster_url: icons.png ?? tier?.simple_icon_raster_url ?? badge.simple_icon_raster_url,
+      complex_icon_static_url: icons.png ?? badge.complex_icon_static_url,
     };
   }
 
@@ -474,55 +474,42 @@ export default {
         const nitroKey = String(storage.nitroBadgeTier ?? "opal");
         const boostKey = String(storage.boostBadgeTier ?? "level_9");
 
-        const id = String(ret.props.id ?? ret.props.badgeId ?? ret.props.name ?? "");
-        const uri = String(
-          ret.props?.source?.uri ?? ret.props?.uri ?? ret.props?.complex_icon_static_url ?? ""
-        );
-        const label = String(
-          ret.props.accessibilityLabel ?? ret.props.label ?? ret.props.testID ?? ""
-        );
+        const id = String(ret.props.id ?? ret.props.badgeId ?? "");
+        const uri = String(ret.props?.source?.uri ?? ret.props?.uri ?? "");
+        if (!id && !uri) return;
 
         const isNitro =
           id === "premium" ||
           id === OPAL_NITRO.id ||
           id.startsWith("premium_tenure") ||
-          /premium|nitro/i.test(id) ||
-          /nitro/i.test(label) ||
-          /premium_tenure|6aa7b974e34694c46a1cdfff1778d4f033a6eb4ea1a000bc22d11860d3ed3215|0ea657f714e23f68c889d023035f9ea16ddf59acef5800ab95f041505aa7158d/i.test(
+          /premium_tenure|0ea657f714e23f68c889d023035f9ea16ddf59acef5800ab95f041505aa7158d/i.test(
             uri
           );
 
         const isBoost =
           id.startsWith("guild_booster") ||
-          /guild_booster|boost/i.test(id) ||
-          /guild_booster|ec92202290b48d0879b7413d2dde3bab|90ced1c5e3ffa4fbe6cf0dc93bdab44650b55b02a0e61d70badd3f3524e7436c/i.test(
-            uri
-          );
+          /guild_booster|ec92202290b48d0879b7413d2dde3bab/i.test(uri);
 
         if (isNitro && nitroKey !== "none") {
           const icons = getTierIcon(1, nitroKey);
-          const nextUri = icons.png ?? icons.svg;
-          if (nextUri) {
-            if (ret.props.source && typeof ret.props.source === "object") {
-              ret.props.source = { ...ret.props.source, uri: nextUri };
-            } else {
-              ret.props.source = { uri: nextUri };
-            }
+          if (icons.png) {
+            ret.props.source =
+              ret.props.source && typeof ret.props.source === "object"
+                ? { ...ret.props.source, uri: icons.png }
+                : { uri: icons.png };
           }
         } else if (isBoost && boostKey !== "none") {
           const icons = getTierIcon(12, boostKey);
-          const nextUri = icons.png ?? icons.svg;
-          if (nextUri) {
-            if (ret.props.source && typeof ret.props.source === "object") {
-              ret.props.source = { ...ret.props.source, uri: nextUri };
-            } else {
-              ret.props.source = { uri: nextUri };
-            }
+          if (icons.png) {
+            ret.props.source =
+              ret.props.source && typeof ret.props.source === "object"
+                ? { ...ret.props.source, uri: icons.png }
+                : { uri: icons.png };
           }
         }
       };
 
-      for (const name of ["ProfileBadge", "RenderBadge", "Badge", "ProfileBadges"]) {
+      for (const name of ["ProfileBadge", "RenderBadge"]) {
         const stop = bunnyJsx.onJsxCreate(name, patchBadgeElement);
         if (typeof stop === "function") unpatches.push(stop);
       }
