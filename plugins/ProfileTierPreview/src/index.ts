@@ -1,250 +1,90 @@
-import { storage } from "@vendetta/plugin";
-import { findByName, findByProps, findByStoreName } from "@vendetta/metro";
-import { FluxDispatcher } from "@vendetta/metro/common";
+import { findByStoreName } from "@vendetta/metro";
 import { after } from "@vendetta/patcher";
+import { FluxDispatcher } from "@vendetta/metro/common";
+import { storage } from "@vendetta/plugin";
 import Settings from "./settings";
 
-const bunnyJsx = (window as any).bunny?.api?.react?.jsx;
-const MS_PER_DAY = 86_400_000;
-const DAYS_PER_MONTH = 30.4375;
+const UserStore = findByStoreName("UserStore");
+const UserProfileStore = findByStoreName("UserProfileStore");
 
-export const BADGE_THEME_HEX = {
-  gold: "#F5B82E",
-  platinum: "#C7D2DE",
-  diamond: "#5FD1F9",
-  emerald: "#18C97E",
-  ruby: "#E0115F",
-  opal: "#B388FF",
-} as const;
+let unpatches: (() => void)[] = [];
 
-export type NitroTierKey = keyof typeof BADGE_THEME_HEX;
-export const TIER_KEYS = Object.keys(BADGE_THEME_HEX) as NitroTierKey[];
-
-const NITRO_TIERS = [
-  { key: "gold", minMonths: 6 },
-  { key: "platinum", minMonths: 12 },
-  { key: "diamond", minMonths: 24 },
-  { key: "emerald", minMonths: 36 },
-  { key: "ruby", minMonths: 60 },
-  { key: "opal", minMonths: 72 },
-] as const;
-
-const BADGE_ICONS = {
-  nitro: "https://cdn.discordapp.com/badge-icons/2ba85e8026a8614b640c2837bcdfe21b.png",
-  boost: "https://cdn.discordapp.com/badge-icons/ec92202290b48d0879b7413d2dde3bab.png",
-};
-
-function addMonths(base: Date, months: number): Date {
-  const d = new Date(base.getTime());
-  const day = d.getDate();
-  d.setDate(1);
-  d.setMonth(d.getMonth() + months);
-  d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()));
-  return d;
+function initDefaults() {
+  if (storage.enabled === undefined) storage.enabled = true;
+  if (storage.includeBoostMax === undefined) storage.includeBoostMax = true;
+  if (storage.primaryHex === undefined) storage.primaryHex = "#5865F2";
+  if (storage.secondaryHex === undefined) storage.secondaryHex = "#EB459E";
+  if (storage.sharedSince === undefined) storage.sharedSince = "2020-01-01T00:00:00.000Z";
 }
 
-function normalizeHex(input: unknown, fallback: string): string {
-  const clean = typeof input === "string" ? input.trim() : "";
-  return /^#[0-9a-fA-F]{6}$/.test(clean) ? clean.toUpperCase() : fallback;
+function hexToInt(hex: string, fallback: number): number {
+  const clean = String(hex ?? "").replace(/^#/, "");
+  const parsed = Number.parseInt(clean, 16);
+  return Number.isFinite(parsed) ? parsed : fallback;
 }
 
-function shadeHex(hex: string, factor: number): string {
-  const n = parseInt(hex.replace("#", ""), 16);
-  const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
-  const r = clamp(((n >> 16) & 0xff) * factor);
-  const g = clamp(((n >> 8) & 0xff) * factor);
-  const b = clamp((n & 0xff) * factor);
-  return `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1).toUpperCase()}`;
-}
-
-function patchObjectInPlace(target: Record<string, unknown>, patch: Record<string, unknown>) {
-  for (const [key, value] of Object.entries(patch)) {
-    try {
-      Object.defineProperty(target, key, { value, configurable: true, writable: true });
-    } catch {
-      target[key] = value;
-    }
-  }
-}
-
-function getStores() {
-  const UserStore =
-    (typeof findByStoreName === "function" ? findByStoreName("UserStore") : null) ??
-    findByProps?.("getCurrentUser", "getUser") ??
-    null;
-  const UserProfileStore =
-    (typeof findByStoreName === "function" ? findByStoreName("UserProfileStore") : null) ??
-    findByProps?.("getUserProfile") ??
-    null;
-  return { UserStore, UserProfileStore };
-}
-
-export function emitStoreUpdates() {
-  const { UserStore, UserProfileStore } = getStores();
-  UserStore?.emitChange?.();
-  UserProfileStore?.emitChange?.();
-}
-
-export function rerollSeed() {
-  storage.seed = Math.random();
-  emitStoreUpdates();
-}
-
-function buildState(now = new Date()) {
-  const tierKey = TIER_KEYS.includes(storage.tier as NitroTierKey)
-    ? (storage.tier as NitroTierKey)
-    : "diamond";
-  const idx = Math.max(0, NITRO_TIERS.findIndex((t) => t.key === tierKey));
-  const tier = NITRO_TIERS[idx];
-  const next = idx < NITRO_TIERS.length - 1 ? NITRO_TIERS[idx + 1] : null;
-
-  const rng = storage.autoDates ? Number(storage.seed) || Math.random() : 0.5;
-  const minMo = tier.minMonths;
-  const maxMo = next ? next.minMonths - 1 : minMo + 12;
-  const sharedMonths = Number(
-    (minMo + 1 + rng * Math.max(0.5, maxMo - minMo - 1.2)).toFixed(2)
-  );
-
-  const whole = Math.floor(sharedMonths);
-  const extraDays = Math.round((sharedMonths - whole) * DAYS_PER_MONTH);
-  const sharedSince = new Date(addMonths(now, -whole).getTime() - extraDays * MS_PER_DAY);
-
-  const earliestMs = Date.UTC(2017, 0, 1);
-  const latestAllowedMs = addMonths(sharedSince, -3).getTime();
-  const createdMs =
-    latestAllowedMs <= earliestMs
-      ? earliestMs
-      : Math.floor(earliestMs + rng * (latestAllowedMs - earliestMs));
-
-  const hex = normalizeHex(storage.customHex, BADGE_THEME_HEX[tierKey]);
-  const secondaryHex = shadeHex(hex, 0.55);
-
+function buildState() {
+  initDefaults();
   return {
-    tierKey,
-    sharedSince,
-    createdDate: new Date(createdMs),
-    hex,
-    colorInt: parseInt(hex.replace("#", ""), 16),
-    secondaryInt: parseInt(secondaryHex.replace("#", ""), 16),
+    sharedSince: storage.sharedSince,
+    colorInt: hexToInt(storage.primaryHex, 0x5865f2),
+    secondaryInt: hexToInt(storage.secondaryHex, 0xeb459e),
   };
 }
 
-let unpatches: Array<() => void> = [];
+function patchObjectInPlace(target: Record<string, any>, patch: Record<string, any>) {
+  Object.assign(target, patch);
+  return target;
+}
 
-export default {
+function emitStoreUpdates() {
+  try {
+    UserProfileStore?.doEmitChanges?.();
+  } catch {}
+  try {
+    FluxDispatcher?.dispatch?.({ type: "CONNECTION_OPEN_SUPPLEMENTAL" });
+  } catch {}
+}
+
+function patchProfile(profile: any, targetId?: string) {
+  if (!profile || storage.enabled === false) return profile;
+
+  const currentUserId = UserStore?.getCurrentUser?.()?.id;
+  if (!currentUserId) return profile;
+  if (targetId && targetId !== currentUserId) return profile;
+
+  const state = buildState();
+  patchObjectInPlace(profile, {
+    premiumType: 2,
+    premiumSince: state.sharedSince,
+    premiumGuildSince: storage.includeBoostMax ? state.sharedSince : null,
+    accentColor: state.colorInt,
+    themeColors: [state.colorInt, state.secondaryInt],
+  });
+  return profile;
+}
+
+const plugin = {
   onLoad: () => {
-    storage.tier ??= "diamond";
-    storage.customHex ??= "";
-    storage.showNitroBadge ??= true;
-    storage.includeBoostMax ??= false;
-    storage.autoDates ??= true;
-    storage.seed ??= Math.random();
-
-    const { UserStore, UserProfileStore } = getStores();
-    const badgeProps: Record<string, { id: string; source: { uri: string }; label: string }> = {};
-
-    if (bunnyJsx?.onJsxCreate) {
-      bunnyJsx.onJsxCreate("ProfileBadge", (_component: any, ret: any) => {
-        if (ret?.props?.id?.startsWith("ptp-")) {
-          const cached = badgeProps[ret.props.id];
-          if (cached) {
-            ret.props.source = cached.source;
-            ret.props.label = cached.label;
-            ret.props.id = cached.id;
-          }
-        }
-      });
-
-      bunnyJsx.onJsxCreate("RenderBadge", (_component: any, ret: any) => {
-        if (ret?.props?.id?.startsWith("ptp-")) {
-          const cached = badgeProps[ret.props.id];
-          if (cached) {
-            Object.assign(ret.props, cached);
-          }
-        }
-      });
-    }
-
-    const badgeModule = findByName?.("useBadges", false);
-    if (badgeModule) {
-      unpatches.push(
-        after("default", badgeModule, ([user]: unknown[], result: any) => {
-          const currentUserId = UserStore?.getCurrentUser?.()?.id;
-          const targetId = (user as any)?.userId;
-          if (!result || !currentUserId || targetId !== currentUserId) return result;
-
-          const state = buildState();
-          const tierLabel = state.tierKey.charAt(0).toUpperCase() + state.tierKey.slice(1);
-          const nextResult = Array.isArray(result) ? [...result] : [];
-
-          if (storage.showNitroBadge) {
-            const id = "ptp-nitro";
-            badgeProps[id] = {
-              id,
-              source: { uri: BADGE_ICONS.nitro },
-              label: `Nitro ${tierLabel} (since ${state.sharedSince.toISOString().slice(0, 10)})`,
-            };
-            if (!nextResult.some((b: any) => b?.id === id)) {
-              nextResult.push({ id, description: badgeProps[id].label, icon: "dummy" });
-            }
-          }
-
-          if (storage.includeBoostMax) {
-            const id = "ptp-boost";
-            badgeProps[id] = {
-              id,
-              source: { uri: BADGE_ICONS.boost },
-              label: `Server Boosting since ${state.sharedSince.toISOString().slice(0, 10)}`,
-            };
-            if (!nextResult.some((b: any) => b?.id === id)) {
-              nextResult.push({ id, description: badgeProps[id].label, icon: "dummy" });
-            }
-          }
-
-          return nextResult;
-        })
-      );
-    }
-
-    if (UserStore?.getCurrentUser) {
-      unpatches.push(
-        after("getCurrentUser", UserStore, (_args: unknown[], user: any) => {
-          if (!user) return user;
-          const state = buildState();
-          patchObjectInPlace(user as Record<string, unknown>, {
-            premiumType: 2,
-            accentColor: state.colorInt,
-            bannerColor: state.hex,
-            createdAt: state.createdDate,
-          });
-          return user;
-        })
-      );
-    }
+    initDefaults();
 
     if (UserProfileStore?.getUserProfile) {
       unpatches.push(
-        after("getUserProfile", UserProfileStore, (_args: unknown[], profile: any) => {
-          const currentUserId = UserStore?.getCurrentUser?.()?.id;
-          const targetId = _args?.[0];
-          if (!profile || (currentUserId && targetId && targetId !== currentUserId)) return profile;
-          const state = buildState();
-          patchObjectInPlace(profile as Record<string, unknown>, {
-            premiumType: 2,
-            premiumSince: state.sharedSince,
-            premiumGuildSince: storage.includeBoostMax ? state.sharedSince : null,
-            accentColor: state.colorInt,
-            themeColors: [state.colorInt, state.secondaryInt],
-          });
-          return profile;
-        })
+        after("getUserProfile", UserProfileStore, ([userId], res) =>
+          patchProfile(res, userId)
+        )
       );
     }
 
-    try {
-      emitStoreUpdates();
-      FluxDispatcher?.dispatch?.({ type: "CONNECTION_OPEN_SUPPLEMENTAL" });
-    } catch {}
+    if (UserProfileStore?.getGuildMemberProfile) {
+      unpatches.push(
+        after("getGuildMemberProfile", UserProfileStore, ([userId], res) =>
+          patchProfile(res, userId)
+        )
+      );
+    }
+
+    emitStoreUpdates();
   },
 
   onUnload: () => {
@@ -254,7 +94,13 @@ export default {
       } catch {}
     }
     unpatches = [];
+    emitStoreUpdates();
   },
 
   settings: Settings,
 };
+
+export const onLoad = plugin.onLoad;
+export const onUnload = plugin.onUnload;
+export const settings = plugin.settings;
+export default plugin;
