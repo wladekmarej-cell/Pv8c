@@ -321,7 +321,8 @@ export default {
       );
     }
 
-    const bunnyJsx = (globalThis.bunny ?? (window as any)?.bunny)?.api?.react
+    const bunnyJsx = ((globalThis as any).bunny ?? (window as any)?.bunny)?.api
+  ?.react?.jsx;
       ?.jsx;
     if (bunnyJsx?.onJsxCreate) {
       const patchBadgeElement = (_component: any, ret: any) => {
