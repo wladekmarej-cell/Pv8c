@@ -1,4 +1,4 @@
-import { findByProps, findByStoreName } from "@vendetta/metro";
+import { findByStoreName } from "@vendetta/metro";
 import { after } from "@vendetta/patcher";
 import { storage } from "@vendetta/plugin";
 import { CUSTOM_BADGES, emitStoreUpdates, initDefaults } from "./constants";
@@ -56,7 +56,19 @@ function formatShortDate(iso: string): string {
 
 function parseCreatedDate(): Date | null {
   const raw = String(storage.accountCreatedAt ?? "").trim();
-  if (!raw) return null;
+  const ymd = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
+  if (ymd) {
+    const ms = Date.UTC(Number(ymd[1]), Number(ymd[2]) - 1, Number(ymd[3]));
+    const d = new Date(ms);
+    if (
+      d.getUTCFullYear() !== Number(ymd[1]) ||
+      d.getUTCMonth() !== Number(ymd[2]) - 1 ||
+      d.getUTCDate() !== Number(ymd[3])
+    ) {
+      return null;
+    }
+    return d;
+  }
   const d = new Date(raw);
   return Number.isNaN(d.getTime()) ? null : d;
 }
@@ -312,7 +324,6 @@ export default {
     const UserProfileStore = findByStoreName("UserProfileStore");
     const BadgeDirectoryStore = findByStoreName("BadgeDirectoryStore");
     const UserStore = findByStoreName("UserStore");
-    const SnowflakeUtils = findByProps("extractTimestamp");
 
     if (UserProfileStore?.getUserProfile) {
       unpatches.push(
@@ -343,18 +354,6 @@ export default {
     }
     if (UserStore?.getUser) {
       unpatches.push(after("getUser", UserStore, (_args, res) => patchUser(res)));
-    }
-    if (SnowflakeUtils?.extractTimestamp) {
-      unpatches.push(
-        after("extractTimestamp", SnowflakeUtils, (args, res) => {
-          if (storage.enabled === false) return res;
-          const createdDate = parseCreatedDate();
-          if (!createdDate) return res;
-          const currentId = UserStore?.getCurrentUser?.()?.id;
-          if (!currentId || args?.[0] !== currentId) return res;
-          return createdDate.getTime();
-        })
-      );
     }
 
     const bunnyJsx = ((globalThis as any).bunny ?? (window as any)?.bunny)?.api?.react?.jsx;
