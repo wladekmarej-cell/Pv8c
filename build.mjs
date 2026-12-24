@@ -75,7 +75,13 @@ const ESM_SHIMS = {
     export const General = c?.General;
   `,
   react: `
-    export default globalThis.React;
+    const r = globalThis.React;
+    export default r;
+    export const useState = r?.useState;
+    export const useEffect = r?.useEffect;
+    export const useMemo = r?.useMemo;
+    export const useCallback = r?.useCallback;
+    export const useRef = r?.useRef;
   `,
   "react-native": `
     export default vendetta.metro.common.ReactNative;
