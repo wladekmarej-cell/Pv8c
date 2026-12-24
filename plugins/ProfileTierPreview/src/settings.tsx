@@ -10,7 +10,7 @@ import {
 } from "./constants";
 
 const { Forms, General } = (globalThis as any).vendetta.ui.components;
-const { ScrollView } = General;
+const { ScrollView, View, Text, TextInput: RNTextInput } = General;
 const { FormRow, FormSection, FormSwitchRow, FormRadioRow, FormArrow } = Forms;
 
 type MenuKey = "nitro" | "boost" | "custom" | null;
@@ -20,12 +20,64 @@ function renderArrow() {
   return typeof ArrowComp === "function" ? <ArrowComp /> : undefined;
 }
 
+function PlainUsernameField(props: {
+  value: string;
+  onChangeText: (v: string) => void;
+  onBlur?: () => void;
+  onSubmitEditing?: () => void;
+}) {
+  return (
+    <View style={{ paddingHorizontal: 16, paddingVertical: 10 }}>
+      <Text style={{ fontSize: 12, opacity: 0.75, marginBottom: 6 }}>
+        Custom username (leave empty for real)
+      </Text>
+      <RNTextInput
+        placeholder="e.g. your_handle"
+        autoCapitalize="none"
+        autoCorrect={false}
+        value={props.value}
+        onChangeText={props.onChangeText}
+        onBlur={props.onBlur}
+        onSubmitEditing={props.onSubmitEditing}
+        style={{
+          paddingHorizontal: 12,
+          paddingVertical: 8,
+          borderRadius: 8,
+          borderWidth: 1,
+          borderColor: "rgba(128, 128, 128, 0.35)",
+        }}
+      />
+    </View>
+  );
+}
+
 export default function Settings() {
   useProxy(storage);
   initDefaults();
 
   const [openMenuState, setOpenMenu] = React.useState(null);
   const openMenu = openMenuState as MenuKey;
+
+  const [usernameDraft, setUsernameDraft] = React.useState(
+    String(storage.customUsername ?? "")
+  );
+
+  const emitTimerRef = React.useRef(null as any);
+  const scheduleEmit = () => {
+    if (emitTimerRef.current) clearTimeout(emitTimerRef.current);
+    emitTimerRef.current = setTimeout(() => emitStoreUpdates(), 350);
+  };
+
+  React.useEffect(() => {
+    return () => {
+      if (emitTimerRef.current) clearTimeout(emitTimerRef.current);
+    };
+  }, []);
+
+  const commitUsername = (value?: string) => {
+    storage.customUsername = String(value ?? usernameDraft).trim().replace(/^@+/, "");
+    emitStoreUpdates();
+  };
 
   const selectedNitro =
     NITRO_BADGE_TIERS.find((t) => t.key === storage.nitroBadgeTier)?.label ?? "Opal (72 mo)";
@@ -44,6 +96,16 @@ export default function Settings() {
             storage.enabled = v;
             emitStoreUpdates();
           }}
+        />
+        <PlainUsernameField
+          value={usernameDraft}
+          onChangeText={(v: string) => {
+            setUsernameDraft(v);
+            storage.customUsername = v.replace(/^@+/, "");
+            scheduleEmit();
+          }}
+          onBlur={() => commitUsername()}
+          onSubmitEditing={() => commitUsername()}
         />
       </FormSection>
 
