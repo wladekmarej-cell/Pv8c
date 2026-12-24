@@ -32,6 +32,7 @@ type SavedProfile = {
 };
 
 let unpatches: (() => void)[] = [];
+let patchingUser = false;
 const originals = new WeakMap<object, SavedProfile>();
 const touchedProfiles = new Set<object>();
 
@@ -177,7 +178,13 @@ function patchProfile(profile: any, targetId?: string) {
   if (!profile || typeof profile !== "object") return profile;
 
   const UserStore = findByStoreName("UserStore");
-  const currentUserId = UserStore?.getCurrentUser?.()?.id;
+  let currentUserId: string | undefined;
+  try {
+    patchingUser = true;
+    currentUserId = UserStore?.getCurrentUser?.()?.id;
+  } finally {
+    patchingUser = false;
+  }
   if (!currentUserId) return profile;
   if (targetId && targetId !== currentUserId) return profile;
 
@@ -261,12 +268,32 @@ function patchDirectoryBadge(badge: any) {
 
 function patchUsername(user: any) {
   if (!user || typeof user !== "object" || storage.enabled === false) return user;
+  if (patchingUser) return user;
+
   const custom = String(storage.customUsername ?? "").trim();
   if (!custom) return user;
-  const UserStore = findByStoreName("UserStore");
-  const currentId = UserStore?.getCurrentUser?.()?.id;
+
+  let currentId: string | undefined;
+  try {
+    patchingUser = true;
+    currentId = findByStoreName("UserStore")?.getCurrentUser?.()?.id;
+  } finally {
+    patchingUser = false;
+  }
   if (currentId && user.id !== currentId) return user;
-  return { ...user, username: custom, globalName: custom };
+
+  try {
+    const proto = Object.getPrototypeOf(user);
+    const clone = proto ? Object.create(proto) : {};
+    Object.assign(clone, user, {
+      username: custom,
+      globalName: custom,
+      global_name: custom,
+    });
+    return clone;
+  } catch {
+    return user;
+  }
 }
 
 export default {
@@ -358,6 +385,7 @@ export default {
       } catch {}
     }
     unpatches = [];
+    patchingUser = false;
     for (const prof of touchedProfiles) {
       restoreProfile(prof as Record<string, any>);
     }
