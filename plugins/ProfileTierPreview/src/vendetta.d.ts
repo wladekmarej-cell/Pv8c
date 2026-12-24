@@ -16,6 +16,7 @@ declare module "@vendetta/patcher" {
 
 declare module "@vendetta/metro" {
   export function findByProps(...props: string[]): any;
+  export function findByName(name: string, defaultExport?: boolean): any;
   export function findStore(name: string): any;
 }
 
@@ -30,6 +31,12 @@ declare module "@vendetta/ui/components" {
     FormSwitchRow: any;
     FormInput: any;
     FormText: any;
+  };
+  export const General: {
+    ScrollView: any;
+    View: any;
+    Text: any;
+    TouchableOpacity: any;
   };
 }
 
