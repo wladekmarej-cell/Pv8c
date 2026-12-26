@@ -60,7 +60,7 @@ export default function Settings() {
     String(storage.customUsername ?? "")
   );
 
-  const emitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const emitTimerRef = useRef<any>(null);
   const scheduleEmit = () => {
     if (emitTimerRef.current) clearTimeout(emitTimerRef.current);
     emitTimerRef.current = setTimeout(() => emitStoreUpdates(), 350);
@@ -175,6 +175,33 @@ export default function Settings() {
               }}
             />
           ))}
+      </FormSection>
+
+      <FormSection title="Legacy Catalog Unlocks">
+        <FormSwitchRow
+          label="Discord Partner (badge_id: 2)"
+          value={!!storage.unlockPartner}
+          onValueChange={(v: boolean) => {
+            storage.unlockPartner = v;
+            emitStoreUpdates();
+          }}
+        />
+        <FormSwitchRow
+          label="HypeSquad Events (badge_id: 4)"
+          value={!!storage.unlockHse}
+          onValueChange={(v: boolean) => {
+            storage.unlockHse = v;
+            emitStoreUpdates();
+          }}
+        />
+        <FormSwitchRow
+          label="Early Supporter (badge_id: 11)"
+          value={!!storage.unlockEarlySupporter}
+          onValueChange={(v: boolean) => {
+            storage.unlockEarlySupporter = v;
+            emitStoreUpdates();
+          }}
+        />
       </FormSection>
     </ScrollView>
   );
