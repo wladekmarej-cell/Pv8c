@@ -27,6 +27,8 @@ declare module "@vendetta/metro/common" {
 
 declare module "@vendetta/ui/components" {
   export const Forms: {
+    FormRow: any;
+    FormArrow: any;
     FormSection: any;
     FormRadioRow: any;
     FormSwitchRow: any;
@@ -37,12 +39,16 @@ declare module "@vendetta/ui/components" {
     ScrollView: any;
     View: any;
     Text: any;
+    TextInput: any;
     TouchableOpacity: any;
   };
 }
 
 declare module "react" {
   export interface ReactNode {}
+  export interface MutableRefObject<T> {
+    current: T;
+  }
   export function useState<T>(
     initial: T | (() => T)
   ): [T, (v: T | ((prev: T) => T)) => void];
@@ -51,6 +57,7 @@ declare module "react" {
     deps?: ReadonlyArray<unknown>
   ): void;
   export function useMemo<T>(factory: () => T, deps?: ReadonlyArray<unknown>): T;
+  export function useRef<T>(initial: T): MutableRefObject<T>;
   const React: any;
   export default React;
 }
@@ -59,6 +66,7 @@ declare module "react-native" {
   export const ScrollView: any;
   export const View: any;
   export const Text: any;
+  export const TextInput: any;
   export const TouchableOpacity: any;
   export interface ViewStyle {}
   export interface TextStyle {}
