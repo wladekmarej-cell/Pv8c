@@ -1,7 +1,14 @@
 import { findByStoreName } from "@vendetta/metro";
 import { after } from "@vendetta/patcher";
 import { storage } from "@vendetta/plugin";
-import { CUSTOM_BADGES, LEGACY_CATALOG_BADGE_IDS, emitStoreUpdates, initDefaults } from "./constants";
+import {
+  BOOST_BADGE_TIERS,
+  CUSTOM_BADGES,
+  LEGACY_CATALOG_BADGE_IDS,
+  NITRO_BADGE_TIERS,
+  emitStoreUpdates,
+  initDefaults,
+} from "./constants";
 import Settings from "./settings";
 
 const OPAL_NITRO = {
@@ -17,16 +24,72 @@ const BOOST_LVL9 = {
   png: "https://cdn.discordapp.com/badge-icons/ec92202290b48d0879b7413d2dde3bab.png",
 };
 
-const NITRO_TIER_IDS: Record<string, string> = {
-  starter: "premium",
-  bronze: "premium_tenure_1_month_v2",
-  silver: "premium_tenure_3_month_v2",
-  gold: "premium_tenure_6_month_v2",
-  platinum: "premium_tenure_12_month_v2",
-  diamond: "premium_tenure_24_month_v2",
-  emerald: "premium_tenure_36_month_v2",
-  ruby: "premium_tenure_60_month_v2",
-  opal: OPAL_NITRO.id,
+type NitroPresetMeta = {
+  premiumType: number;
+  id?: string;
+  description?: string;
+  icon?: string;
+  simpleIconUrl?: string;
+  simpleIconRasterUrl?: string;
+};
+
+const NITRO_PRESET_META: Record<string, NitroPresetMeta> = {
+  none: { premiumType: 0 },
+  starter: { premiumType: 1, id: "premium", description: "Nitro Basic", icon: "7294f50817c5fe9fd98631d230ac2e5d" },
+  bronze: { premiumType: 2, id: "premium_tenure_1_month_v2", description: "Nitro Bronze", icon: "7294f50817c5fe9fd98631d230ac2e5d" },
+  silver: { premiumType: 2, id: "premium_tenure_3_month_v2", description: "Nitro Silver", icon: "7294f50817c5fe9fd98631d230ac2e5d" },
+  gold: { premiumType: 2, id: "premium_tenure_6_month_v2", description: "Nitro Gold", icon: "7294f50817c5fe9fd98631d230ac2e5d" },
+  platinum: { premiumType: 2, id: "premium_tenure_12_month_v2", description: "Nitro Platinum", icon: "7294f50817c5fe9fd98631d230ac2e5d" },
+  diamond: {
+    premiumType: 2,
+    id: "premium_tenure_24_month_v2",
+    description: "Nitro Diamond",
+    icon: "55ade1e804b65683f80e2568103e2551",
+    simpleIconUrl: OPAL_NITRO.svg,
+    simpleIconRasterUrl: OPAL_NITRO.png,
+  },
+  emerald: { premiumType: 2, id: "premium_tenure_36_month_v2", description: "Nitro Emerald", icon: "7294f50817c5fe9fd98631d230ac2e5d" },
+  ruby: {
+    premiumType: 2,
+    id: "premium_tenure_60_month_v2",
+    description: "Nitro Ruby",
+    icon: "7294f50817c5fe9fd98631d230ac2e5d",
+    simpleIconUrl: "https://cdn.discordapp.com/assets/content/21a7703be2d8407380960daa610d47299f4aeab889a1d1a615886771f669fa8a.svg",
+  },
+  opal: {
+    premiumType: 2,
+    id: OPAL_NITRO.id,
+    description: "Nitro Opal",
+    icon: "7294f50817c5fe9fd98631d230ac2e5d",
+    simpleIconUrl: OPAL_NITRO.svg,
+    simpleIconRasterUrl: OPAL_NITRO.png,
+  },
+};
+
+type BoostPresetMeta = {
+  id?: string;
+  description?: string;
+  icon?: string;
+};
+
+const BOOST_PRESET_META: Record<string, BoostPresetMeta> = {
+  none: {},
+  level_1: { id: "guild_booster_lvl1", description: "Server boosting (1 month)", icon: "51040c70d4f20a921ad6674ff86fc95c" },
+  level_2: { id: "guild_booster_lvl2", description: "Server boosting (2 months)", icon: "0e4080d1d333bc7ad29ef6528b6f2fb7" },
+  level_3: { id: "guild_booster_lvl3", description: "Server boosting (3 months)", icon: "72bed924410c304dbe3d00a6e593ff59" },
+  level_4: { id: "guild_booster_lvl4", description: "Server boosting (6 months)", icon: "c44f5c7b287f809b3e1152b97e3f3314" },
+  level_5: { id: "guild_booster_lvl5", description: "Server boosting (9 months)", icon: "996b3e870e8a22ce519b3a50e6bdd52f" },
+  level_6: { id: "guild_booster_lvl6", description: "Server boosting (12 months)", icon: "991c9f39ee33d7537d9f408c3e53141e" },
+  level_7: { id: "guild_booster_lvl7", description: "Server boosting (15 months)", icon: "cb3ae83c15e970e8f3d410bc62cb8b99" },
+  level_8: { id: "guild_booster_lvl8", description: "Server boosting (18 months)", icon: "0d4001477333294439b9e80747e9929f" },
+  level_9: { id: BOOST_LVL9.id, description: "Server boosting (Max)", icon: BOOST_LVL9.iconHash },
+};
+
+const CUSTOM_CATALOG_IDS: Record<string, number[]> = {
+  none: [],
+  partner: [2],
+  hypesquad: [4],
+  early_supporter: [11],
 };
 
 const NITRO_TIER_ICONS: Record<string, { svg?: string; png?: string }> = {
@@ -160,27 +223,18 @@ function getTierIcon(badgeId: number, tierKey: string): { svg?: string; png?: st
     if (!png && isRasterUri(tier?.simple_icon_raster_url)) {
       png = tier.simple_icon_raster_url;
     }
-    return {
-      svg: svg ?? tier?.simple_icon_url,
-      png,
-    };
+    return { svg: svg ?? tier?.simple_icon_url, png };
   } catch {}
 
   return { svg, png };
 }
 
-function getNitroBadgePayload(nitroKey: string) {
-  const icons = getTierIcon(1, nitroKey);
-  const badgeId = NITRO_TIER_IDS[nitroKey] ?? "premium";
+function getNitroMeta(nitroKey: string): NitroPresetMeta {
+  return NITRO_PRESET_META[nitroKey] ?? NITRO_PRESET_META.opal;
+}
 
-  return {
-    id: badgeId,
-    description: `Nitro (${nitroKey})`,
-    icon: "7294f50817c5fe9fd98631d230ac2e5d",
-    ...(icons.svg ? { simple_icon_url: icons.svg } : {}),
-    ...(icons.png ? { simple_icon_raster_url: icons.png, source: { uri: icons.png } } : {}),
-    link: "https://discord.com/settings/premium",
-  };
+function getBoostMeta(boostKey: string): BoostPresetMeta {
+  return BOOST_PRESET_META[boostKey] ?? BOOST_PRESET_META.level_9;
 }
 
 function getUnlockedCatalogIds(): Set<number> {
@@ -190,19 +244,22 @@ function getUnlockedCatalogIds(): Set<number> {
   if (storage.unlockEarlySupporter) ids.add(LEGACY_CATALOG_BADGE_IDS.early_supporter);
 
   const customKey = String(storage.customBadge ?? "none");
-  const customDef = CUSTOM_BADGES.find((b) => b.key === customKey);
-  if (customDef && "badgeId" in customDef && typeof customDef.badgeId === "number") {
+  for (const id of CUSTOM_CATALOG_IDS[customKey] ?? []) {
+    ids.add(id);
+  }
+  const customDef: any = CUSTOM_BADGES.find((b) => b.key === customKey);
+  if (typeof customDef?.badgeId === "number") {
     ids.add(customDef.badgeId);
   }
   return ids;
 }
 
-function patchBadges(savedBadges: any): any {
+function buildProfileBadges(savedBadges: any): any[] {
   const nitroKey = String(storage.nitroBadgeTier ?? "opal");
   const boostKey = String(storage.boostBadgeTier ?? "level_9");
   const customKey = String(storage.customBadge ?? "none");
 
-  const customIds = new Set(CUSTOM_BADGES.map((b) => b.key));
+  const customIds = new Set<string>(CUSTOM_BADGES.map((b) => b.key));
   const out: any[] = [];
   const seenIds = new Set<string>();
 
@@ -214,39 +271,58 @@ function patchBadges(savedBadges: any): any {
     out.push(badge);
   };
 
-  if (nitroKey !== "none") {
-    pushUnique(getNitroBadgePayload(nitroKey));
+  const nitroMeta = getNitroMeta(nitroKey);
+  if (nitroKey !== "none" && nitroMeta.id) {
+    const icons = getTierIcon(1, nitroKey);
+    const svg = nitroMeta.simpleIconUrl ?? icons.svg;
+    const png = nitroMeta.simpleIconRasterUrl ?? icons.png;
+    pushUnique({
+      id: nitroMeta.id,
+      description: nitroMeta.description ?? `Nitro (${nitroKey})`,
+      icon: nitroMeta.icon ?? "7294f50817c5fe9fd98631d230ac2e5d",
+      ...(svg ? { simple_icon_url: svg } : {}),
+      ...(png ? { simple_icon_raster_url: png, source: { uri: png } } : {}),
+      link: "https://discord.com/settings/premium",
+      visible: true,
+      hidden: false,
+    });
   }
 
-  if (boostKey !== "none") {
+  const boostMeta = getBoostMeta(boostKey);
+  if (boostKey !== "none" && boostMeta.id) {
     const icons = getTierIcon(12, boostKey);
+    const png = icons.png;
     pushUnique({
-      id: boostKey === "level_9" ? BOOST_LVL9.id : `guild_booster_${boostKey}`,
-      description: "Server boosting",
-      icon: BOOST_LVL9.iconHash,
+      id: boostMeta.id,
+      description: boostMeta.description ?? "Server boosting",
+      icon: boostMeta.icon ?? BOOST_LVL9.iconHash,
       ...(icons.svg ? { simple_icon_url: icons.svg } : {}),
-      ...(icons.png ? { simple_icon_raster_url: icons.png, source: { uri: icons.png } } : {}),
+      ...(png ? { simple_icon_raster_url: png, source: { uri: png } } : {}),
       link: "https://discord.com/settings/premium",
+      visible: true,
+      hidden: false,
     });
   }
 
   if (storage.unlockPartner) {
-    pushUnique({ id: "partner", description: "Discord Partner", icon: "3f9748e53446a137a052f3454e2de41e" });
+    pushUnique({ id: "partner", description: "Discord Partner", icon: "3f9748e53446a137a052f3454e2de41e", visible: true, hidden: false });
   }
   if (storage.unlockHse) {
-    pushUnique({ id: "hypesquad", description: "HypeSquad Events", icon: "bf01d1073931f921909045f3a39fd264" });
+    pushUnique({ id: "hypesquad", description: "HypeSquad Events", icon: "bf01d1073931f921909045f3a39fd264", visible: true, hidden: false });
   }
   if (storage.unlockEarlySupporter) {
-    pushUnique({ id: "early_supporter", description: "Early Supporter", icon: "7060786766c9c840eb3019e725d2b358" });
+    pushUnique({ id: "early_supporter", description: "Early Supporter", icon: "7060786766c9c840eb3019e725d2b358", visible: true, hidden: false });
   }
 
   if (customKey !== "none") {
-    const customDef = CUSTOM_BADGES.find((b) => b.key === customKey);
-    if (customDef && "icon" in customDef) {
+    const customDef: any = CUSTOM_BADGES.find((b) => b.key === customKey);
+    if (customDef?.icon) {
       pushUnique({
         id: customDef.key,
-        description: customDef.description,
+        description: customDef.description ?? customDef.label,
         icon: customDef.icon,
+        visible: true,
+        hidden: false,
       });
     }
   }
@@ -256,7 +332,7 @@ function patchBadges(savedBadges: any): any {
       const id = String(b?.id ?? "");
       if (id === "premium" || id.startsWith("premium_tenure")) continue;
       if (id.startsWith("guild_booster")) continue;
-      if (customIds.has(id as any)) continue;
+      if (customIds.has(id)) continue;
       pushUnique(b && typeof b === "object" ? { ...b } : b);
     }
   }
@@ -289,14 +365,15 @@ function patchProfile(profile: any, targetId?: string) {
     return profile;
   }
 
-  const isNone = storage.nitroBadgeTier === "none";
-  const hasBoost = storage.boostBadgeTier !== "none";
+  const nitroKey = String(storage.nitroBadgeTier ?? "opal");
+  const boostKey = String(storage.boostBadgeTier ?? "level_9");
+  const nitroMeta = getNitroMeta(nitroKey);
 
   const patch = {
-    premiumType: isNone ? 0 : 2,
-    premiumSince: isNone ? null : saved.premiumSince,
-    premiumGuildSince: hasBoost ? saved.premiumGuildSince : null,
-    badges: patchBadges(saved.badges),
+    premiumType: nitroMeta.premiumType,
+    premiumSince: nitroKey === "none" ? null : saved.premiumSince,
+    premiumGuildSince: boostKey === "none" ? null : saved.premiumGuildSince,
+    badges: buildProfileBadges(saved.badges),
   };
 
   try {
@@ -314,12 +391,7 @@ function unlockTiers(tiers: any, targetKey: string, nowIso: string) {
     if (!t || typeof t !== "object") return t;
     const isUnlocked = targetIdx >= 0 ? idx <= targetIdx : true;
     if (t.key && isUnlocked) obtainedMap[String(t.key)] = nowIso;
-    return {
-      ...t,
-      owned: isUnlocked,
-      unlocked: isUnlocked,
-      locked: !isUnlocked,
-    };
+    return { ...t, owned: isUnlocked, unlocked: isUnlocked, locked: !isUnlocked };
   });
   return { tiers: mapped, obtainedMap };
 }
@@ -375,12 +447,7 @@ function patchDirectoryBadge(badge: any) {
   }
 
   if (getUnlockedCatalogIds().has(badge.badge_id)) {
-    return {
-      ...badge,
-      owned: true,
-      hidden: false,
-      has_updates: false,
-    };
+    return { ...badge, owned: true, hidden: false, has_updates: false };
   }
 
   return badge;
@@ -410,12 +477,7 @@ function patchUsername(user: any) {
 
     Object.defineProperties(clone, {
       ...allDescs,
-      username: {
-        value: customName,
-        writable: true,
-        configurable: true,
-        enumerable: true,
-      },
+      username: { value: customName, writable: true, configurable: true, enumerable: true },
     });
     return clone;
   } catch {
@@ -494,9 +556,7 @@ export default {
           id === "premium" ||
           id === OPAL_NITRO.id ||
           id.startsWith("premium_tenure") ||
-          /premium_tenure|0ea657f714e23f68c889d023035f9ea16ddf59acef5800ab95f041505aa7158d/i.test(
-            uri
-          );
+          /premium_tenure|0ea657f714e23f68c889d023035f9ea16ddf59acef5800ab95f041505aa7158d/i.test(uri);
 
         const isBoost =
           id.startsWith("guild_booster") ||
@@ -526,6 +586,10 @@ export default {
         if (typeof stop === "function") unpatches.push(stop);
       }
     }
+
+    // Keep references to the exported tier arrays so unused-import lints stay happy if enabled.
+    void NITRO_BADGE_TIERS;
+    void BOOST_BADGE_TIERS;
 
     emitStoreUpdates();
   },
