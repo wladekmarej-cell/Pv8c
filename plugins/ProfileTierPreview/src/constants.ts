@@ -4,6 +4,17 @@ import { storage } from "@vendetta/plugin";
 export const TIER_KEYS = ["none", "basic", "nitro"] as const;
 export type NitroTierKey = (typeof TIER_KEYS)[number];
 
+export const BADGE_GROUP_KEYS = ["custom", "nitro", "boost"] as const;
+export type BadgeGroupKey = (typeof BADGE_GROUP_KEYS)[number];
+
+export const DEFAULT_BADGE_ORDER: BadgeGroupKey[] = ["custom", "nitro", "boost"];
+
+export const BADGE_GROUP_LABELS: Record<BadgeGroupKey, string> = {
+  custom: "Custom / Legacy Badges",
+  nitro: "Nitro Badge",
+  boost: "Boosting Badge",
+};
+
 export const NITRO_BADGE_TIERS = [
   { key: "none", label: "None" },
   { key: "starter", label: "Starter" },
@@ -52,6 +63,31 @@ export const BADGE_THEME_HEX = {
   secondary: "#EB459E",
 } as const;
 
+export function getBadgeOrder(): BadgeGroupKey[] {
+  const raw = Array.isArray(storage.badgeOrder) ? storage.badgeOrder : [];
+  const seen = new Set<BadgeGroupKey>();
+  const result: BadgeGroupKey[] = [];
+
+  for (const item of raw) {
+    if (
+      (item === "custom" || item === "nitro" || item === "boost") &&
+      !seen.has(item)
+    ) {
+      seen.add(item);
+      result.push(item);
+    }
+  }
+
+  for (const fallback of DEFAULT_BADGE_ORDER) {
+    if (!seen.has(fallback)) {
+      seen.add(fallback);
+      result.push(fallback);
+    }
+  }
+
+  return result;
+}
+
 export function initDefaults() {
   if (storage.enabled === undefined) storage.enabled = true;
   if (storage.includeBoostMax === undefined) storage.includeBoostMax = true;
@@ -65,6 +101,7 @@ export function initDefaults() {
   if (storage.unlockPartner === undefined) storage.unlockPartner = false;
   if (storage.unlockHse === undefined) storage.unlockHse = false;
   if (storage.unlockEarlySupporter === undefined) storage.unlockEarlySupporter = false;
+  if (!Array.isArray(storage.badgeOrder)) storage.badgeOrder = [...DEFAULT_BADGE_ORDER];
 }
 
 export function emitStoreUpdates() {
