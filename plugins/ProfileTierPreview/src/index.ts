@@ -7,6 +7,7 @@ import {
   LEGACY_CATALOG_BADGE_IDS,
   NITRO_BADGE_TIERS,
   emitStoreUpdates,
+  getBadgeOrder,
   initDefaults,
 } from "./constants";
 import Settings from "./settings";
@@ -258,6 +259,7 @@ function buildProfileBadges(savedBadges: any): any[] {
   const nitroKey = String(storage.nitroBadgeTier ?? "opal");
   const boostKey = String(storage.boostBadgeTier ?? "level_9");
   const customKey = String(storage.customBadge ?? "none");
+  const order = getBadgeOrder();
 
   const customIds = new Set<string>(CUSTOM_BADGES.map((b) => b.key));
   const out: any[] = [];
@@ -271,59 +273,62 @@ function buildProfileBadges(savedBadges: any): any[] {
     out.push(badge);
   };
 
-  const nitroMeta = getNitroMeta(nitroKey);
-  if (nitroKey !== "none" && nitroMeta.id) {
-    const icons = getTierIcon(1, nitroKey);
-    const svg = nitroMeta.simpleIconUrl ?? icons.svg;
-    const png = nitroMeta.simpleIconRasterUrl ?? icons.png;
-    pushUnique({
-      id: nitroMeta.id,
-      description: nitroMeta.description ?? `Nitro (${nitroKey})`,
-      icon: nitroMeta.icon ?? "7294f50817c5fe9fd98631d230ac2e5d",
-      ...(svg ? { simple_icon_url: svg } : {}),
-      ...(png ? { simple_icon_raster_url: png, source: { uri: png } } : {}),
-      link: "https://discord.com/settings/premium",
-      visible: true,
-      hidden: false,
-    });
-  }
-
-  const boostMeta = getBoostMeta(boostKey);
-  if (boostKey !== "none" && boostMeta.id) {
-    const icons = getTierIcon(12, boostKey);
-    const png = icons.png;
-    pushUnique({
-      id: boostMeta.id,
-      description: boostMeta.description ?? "Server boosting",
-      icon: boostMeta.icon ?? BOOST_LVL9.iconHash,
-      ...(icons.svg ? { simple_icon_url: icons.svg } : {}),
-      ...(png ? { simple_icon_raster_url: png, source: { uri: png } } : {}),
-      link: "https://discord.com/settings/premium",
-      visible: true,
-      hidden: false,
-    });
-  }
-
-  if (storage.unlockPartner) {
-    pushUnique({ id: "partner", description: "Discord Partner", icon: "3f9748e53446a137a052f3454e2de41e", visible: true, hidden: false });
-  }
-  if (storage.unlockHse) {
-    pushUnique({ id: "hypesquad", description: "HypeSquad Events", icon: "bf01d1073931f921909045f3a39fd264", visible: true, hidden: false });
-  }
-  if (storage.unlockEarlySupporter) {
-    pushUnique({ id: "early_supporter", description: "Early Supporter", icon: "7060786766c9c840eb3019e725d2b358", visible: true, hidden: false });
-  }
-
-  if (customKey !== "none") {
-    const customDef: any = CUSTOM_BADGES.find((b) => b.key === customKey);
-    if (customDef?.icon) {
-      pushUnique({
-        id: customDef.key,
-        description: customDef.description ?? customDef.label,
-        icon: customDef.icon,
-        visible: true,
-        hidden: false,
-      });
+  for (const group of order) {
+    if (group === "custom") {
+      if (storage.unlockPartner) {
+        pushUnique({ id: "partner", description: "Discord Partner", icon: "3f9748e53446a137a052f3454e2de41e", visible: true, hidden: false });
+      }
+      if (storage.unlockHse) {
+        pushUnique({ id: "hypesquad", description: "HypeSquad Events", icon: "bf01d1073931f921909045f3a39fd264", visible: true, hidden: false });
+      }
+      if (storage.unlockEarlySupporter) {
+        pushUnique({ id: "early_supporter", description: "Early Supporter", icon: "7060786766c9c840eb3019e725d2b358", visible: true, hidden: false });
+      }
+      if (customKey !== "none") {
+        const customDef: any = CUSTOM_BADGES.find((b) => b.key === customKey);
+        if (customDef?.icon) {
+          pushUnique({
+            id: customDef.key,
+            description: customDef.description ?? customDef.label,
+            icon: customDef.icon,
+            visible: true,
+            hidden: false,
+          });
+        }
+      }
+    } else if (group === "nitro") {
+      const nitroMeta = getNitroMeta(nitroKey);
+      if (nitroKey !== "none" && nitroMeta.id) {
+        const icons = getTierIcon(1, nitroKey);
+        const svg = nitroMeta.simpleIconUrl ?? icons.svg;
+        const png = nitroMeta.simpleIconRasterUrl ?? icons.png;
+        pushUnique({
+          id: nitroMeta.id,
+          description: nitroMeta.description ?? `Nitro (${nitroKey})`,
+          icon: nitroMeta.icon ?? "7294f50817c5fe9fd98631d230ac2e5d",
+          ...(svg ? { simple_icon_url: svg } : {}),
+          ...(png ? { simple_icon_raster_url: png, source: { uri: png } } : {}),
+          link: "https://discord.com/settings/premium",
+          visible: true,
+          hidden: false,
+        });
+      }
+    } else if (group === "boost") {
+      const boostMeta = getBoostMeta(boostKey);
+      if (boostKey !== "none" && boostMeta.id) {
+        const icons = getTierIcon(12, boostKey);
+        const png = icons.png;
+        pushUnique({
+          id: boostMeta.id,
+          description: boostMeta.description ?? "Server boosting",
+          icon: boostMeta.icon ?? BOOST_LVL9.iconHash,
+          ...(icons.svg ? { simple_icon_url: icons.svg } : {}),
+          ...(png ? { simple_icon_raster_url: png, source: { uri: png } } : {}),
+          link: "https://discord.com/settings/premium",
+          visible: true,
+          hidden: false,
+        });
+      }
     }
   }
 
@@ -587,7 +592,6 @@ export default {
       }
     }
 
-    // Keep references to the exported tier arrays so unused-import lints stay happy if enabled.
     void NITRO_BADGE_TIERS;
     void BOOST_BADGE_TIERS;
 
