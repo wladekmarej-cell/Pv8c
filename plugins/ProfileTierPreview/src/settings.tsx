@@ -3,14 +3,18 @@ import { storage } from "@vendetta/plugin";
 import { useProxy } from "@vendetta/storage";
 import { Forms, General } from "@vendetta/ui/components";
 import {
+  BADGE_GROUP_LABELS,
   BOOST_BADGE_TIERS,
   CUSTOM_BADGES,
+  DEFAULT_BADGE_ORDER,
   NITRO_BADGE_TIERS,
   emitStoreUpdates,
+  getBadgeOrder,
   initDefaults,
+  type BadgeGroupKey,
 } from "./constants";
 
-const { ScrollView, View, Text, TextInput: RNTextInput } = General;
+const { ScrollView, View, Text, TouchableOpacity, TextInput: RNTextInput } = General;
 const { FormRow, FormSection, FormSwitchRow, FormRadioRow, FormArrow } = Forms;
 
 type MenuKey = "nitro" | "boost" | "custom" | null;
@@ -51,6 +55,49 @@ function PlainUsernameField(props: {
   );
 }
 
+function OrderControls(props: {
+  index: number;
+  total: number;
+  onMoveUp: () => void;
+  onMoveDown: () => void;
+}) {
+  const canUp = props.index > 0;
+  const canDown = props.index < props.total - 1;
+
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+      <TouchableOpacity
+        disabled={!canUp}
+        onPress={props.onMoveUp}
+        style={{
+          paddingHorizontal: 8,
+          paddingVertical: 4,
+          borderRadius: 6,
+          borderWidth: 1,
+          borderColor: "rgba(128, 128, 128, 0.4)",
+          opacity: canUp ? 1 : 0.35,
+        }}
+      >
+        <Text style={{ fontSize: 12 }}>Up</Text>
+      </TouchableOpacity>
+      <TouchableOpacity
+        disabled={!canDown}
+        onPress={props.onMoveDown}
+        style={{
+          paddingHorizontal: 8,
+          paddingVertical: 4,
+          borderRadius: 6,
+          borderWidth: 1,
+          borderColor: "rgba(128, 128, 128, 0.4)",
+          opacity: canDown ? 1 : 0.35,
+        }}
+      >
+        <Text style={{ fontSize: 12 }}>Down</Text>
+      </TouchableOpacity>
+    </View>
+  );
+}
+
 export default function Settings() {
   useProxy(storage);
   initDefaults();
@@ -83,6 +130,18 @@ export default function Settings() {
     emitStoreUpdates();
   };
 
+  const badgeOrder = getBadgeOrder();
+  const moveGroup = (index: number, delta: -1 | 1) => {
+    const target = index + delta;
+    if (target < 0 || target >= badgeOrder.length) return;
+    const next = [...badgeOrder];
+    const temp = next[index];
+    next[index] = next[target];
+    next[target] = temp;
+    storage.badgeOrder = next;
+    emitStoreUpdates();
+  };
+
   const selectedNitro =
     NITRO_BADGE_TIERS.find((t) => t.key === storage.nitroBadgeTier)?.label ?? "Opal (72 mo)";
   const selectedBoost =
@@ -110,6 +169,31 @@ export default function Settings() {
           }}
           onBlur={() => commitUsername()}
           onSubmitEditing={() => commitUsername()}
+        />
+      </FormSection>
+
+      <FormSection title="Badge Order (1st to Last)">
+        {badgeOrder.map((group: BadgeGroupKey, idx: number) => (
+          <FormRow
+            key={group}
+            label={`${idx + 1}. ${BADGE_GROUP_LABELS[group]}`}
+            trailing={
+              <OrderControls
+                index={idx}
+                total={badgeOrder.length}
+                onMoveUp={() => moveGroup(idx, -1)}
+                onMoveDown={() => moveGroup(idx, 1)}
+              />
+            }
+          />
+        ))}
+        <FormRow
+          label="Reset order to default"
+          subLabel="Custom → Nitro → Boosting"
+          onPress={() => {
+            storage.badgeOrder = [...DEFAULT_BADGE_ORDER];
+            emitStoreUpdates();
+          }}
         />
       </FormSection>
 
